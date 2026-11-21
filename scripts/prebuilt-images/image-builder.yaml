@@ -1,0 +1,192 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Builds COA's linux/amd64 container images natively on x86 CodeBuild and pushes
+  them to one ECR repository, so a deploy from an ARM64 host can pass them in
+  through the *_image_uri CDK context keys instead of building them under QEMU.
+  See scripts/prebuilt-images/README.md.
+
+Parameters:
+  RepositoryName:
+    Type: String
+    Default: coa-prebuilt
+    Description: ECR repository that receives the prebuilt images.
+  SourceRepoUrl:
+    Type: String
+    Default: https://github.com/aws/context-ontology-accelerator.git
+    Description: Public Git URL the build clones. Each build passes GIT_REF (a tag or commit).
+  ComputeType:
+    Type: String
+    Default: BUILD_GENERAL1_LARGE
+    AllowedValues: [BUILD_GENERAL1_MEDIUM, BUILD_GENERAL1_LARGE, BUILD_GENERAL1_XLARGE]
+  KeepImages:
+    Type: Number
+    Default: 20
+    Description: Number of most recent images the lifecycle policy keeps.
+
+Resources:
+  ImageRepository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: !Ref RepositoryName
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      EncryptionConfiguration:
+        EncryptionType: AES256
+      LifecyclePolicy:
+        LifecyclePolicyText: !Sub |
+          {"rules":[{"rulePriority":1,"description":"keep the newest ${KeepImages} images",
+            "selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":${KeepImages}},
+            "action":{"type":"expire"}}]}
+      # The document preprocessing Lambda pulls its image from this repository. CDK
+      # cannot add this statement to an imported repository, so it lives here.
+      RepositoryPolicyText:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: LambdaPullFromThisAccount
+            Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action:
+              - ecr:BatchGetImage
+              - ecr:GetDownloadUrlForLayer
+            Condition:
+              StringLike:
+                aws:sourceArn: !Sub arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:*
+
+  BuildLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub /aws/codebuild/${RepositoryName}-image-builder
+      RetentionInDays: 30
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+      Policies:
+        - PolicyName: image-builder
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Logs
+                Effect: Allow
+                Action:
+                  - logs:CreateLogStream
+                  - logs:PutLogEvents
+                Resource: !Sub ${BuildLogGroup.Arn}:*
+              - Sid: EcrLogin
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: EcrPush
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:BatchGetImage
+                  - ecr:CompleteLayerUpload
+                  - ecr:DescribeImages
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:InitiateLayerUpload
+                  - ecr:PutImage
+                  - ecr:UploadLayerPart
+                Resource: !GetAtt ImageRepository.Arn
+              # Authenticated pulls of the public.ecr.aws base images avoid the
+              # anonymous rate limit.
+              - Sid: EcrPublicLogin
+                Effect: Allow
+                Action:
+                  - ecr-public:GetAuthorizationToken
+                  - sts:GetServiceBearerToken
+                Resource: "*"
+
+  ImageBuilder:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: !Sub ${RepositoryName}-image-builder
+      Description: Builds COA's amd64 images natively and pushes them to ECR.
+      ServiceRole: !GetAtt BuildRole.Arn
+      TimeoutInMinutes: 120
+      Artifacts:
+        Type: NO_ARTIFACTS
+      LogsConfig:
+        CloudWatchLogs:
+          Status: ENABLED
+          GroupName: !Ref BuildLogGroup
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: !Ref ComputeType
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: SOURCE_REPO_URL
+            Value: !Ref SourceRepoUrl
+          - Name: IMAGE_REPO
+            Value: !Sub ${AWS::AccountId}.dkr.ecr.${AWS::Region}.amazonaws.com/${RepositoryName}
+          - Name: GIT_REF
+            Value: ""
+      Source:
+        Type: NO_SOURCE
+        BuildSpec: |
+          version: 0.2
+          env:
+            shell: bash
+            variables:
+              # Keep `mise exec` from installing the tools skipped below.
+              MISE_EXEC_AUTO_INSTALL: "false"
+              MISE_NOT_FOUND_AUTO_INSTALL: "false"
+          phases:
+            install:
+              commands:
+                - test -n "$GIT_REF" || { echo "GIT_REF (a tag or commit) is required"; exit 1; }
+                - git clone --quiet --filter=blob:none "$SOURCE_REPO_URL" "$CODEBUILD_SRC_DIR/src"
+                - git -C "$CODEBUILD_SRC_DIR/src" -c advice.detachedHead=false checkout --quiet "$GIT_REF"
+                - git -C "$CODEBUILD_SRC_DIR/src" rev-parse HEAD
+                - curl -fsSL https://mise.run | sh
+                # Only what `make generate` needs (Maven builds the connectors, not these images).
+                - cd "$CODEBUILD_SRC_DIR/src" && ~/.local/bin/mise trust && ~/.local/bin/mise install -y java node pnpm python
+            pre_build:
+              commands:
+                - aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE_REPO%%/*}"
+                - aws ecr-public get-login-password --region us-east-1 | docker login --username AWS --password-stdin public.ecr.aws
+                # smithy-generated/ (gitignored) is copied into every image.
+                - cd "$CODEBUILD_SRC_DIR/src" && ~/.local/bin/mise exec -- make generate
+            build:
+              commands:
+                - |
+                  set -euo pipefail
+                  cd "$CODEBUILD_SRC_DIR/src"
+                  TAG_SUFFIX="$(git rev-parse HEAD | cut -c1-12)"
+                  build_push() {
+                    local name="$1" dockerfile="$2" tag="${IMAGE_REPO}:$1-${TAG_SUFFIX}"
+                    if aws ecr describe-images --repository-name "${IMAGE_REPO##*/}" \
+                         --image-ids imageTag="$1-${TAG_SUFFIX}" >/dev/null 2>&1; then
+                      echo "== $tag already exists, skipping"; return 0
+                    fi
+                    echo "== building $tag"
+                    docker build --platform linux/amd64 -f "$dockerfile" -t "$tag" .
+                    docker push "$tag"
+                  }
+                  build_push ontology-engine       packages/ontology-engine/Dockerfile
+                  build_push sources-db-enrichment packages/sources/database/enrichment/Dockerfile
+                  build_push sources-kg-build      packages/sources/documents/kg-build/Dockerfile
+                  build_push sources-preprocessing packages/sources/documents/preprocessing/Dockerfile
+
+Outputs:
+  RepositoryArn:
+    Value: !GetAtt ImageRepository.Arn
+  RepositoryName:
+    Value: !Ref ImageRepository
+  RepositoryUri:
+    Value: !GetAtt ImageRepository.RepositoryUri
+  ProjectName:
+    Value: !Ref ImageBuilder

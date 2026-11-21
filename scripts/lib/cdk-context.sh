@@ -43,6 +43,15 @@
 [ -n "${SCL_GRAPH_SOURCES:-}" ] && CONTEXT+=(--context "graph_sources=$SCL_GRAPH_SOURCES")
 # SCL_SERVE_SPARQL_STRATEGY was replaced by SCL_GRAPH_SOURCES and is no longer read.
 [ -n "${SCL_SERVE_SPARQL_STRATEGY:-}" ] && echo "WARNING: SCL_SERVE_SPARQL_STRATEGY is no longer read; graph sources are now turned on with SCL_GRAPH_SOURCES=on." >&2
+# Prebuilt linux/amd64 images (see scripts/prebuilt-images/README.md). Each *_IMAGE_URI
+# is used only together with the ECR repository ARN and name; without them CDK builds
+# the image locally.
+[ -n "${SCL_ECR_REPOSITORY_ARN:-}" ] && CONTEXT+=(--context "ecr_repository_arn=$SCL_ECR_REPOSITORY_ARN")
+[ -n "${SCL_ECR_REPOSITORY_NAME:-}" ] && CONTEXT+=(--context "ecr_repository_name=$SCL_ECR_REPOSITORY_NAME")
+[ -n "${SCL_ONTOLOGY_ENGINE_IMAGE_URI:-}" ] && CONTEXT+=(--context "ontology_engine_image_uri=$SCL_ONTOLOGY_ENGINE_IMAGE_URI")
+[ -n "${SCL_SOURCES_DB_ENRICHMENT_IMAGE_URI:-}" ] && CONTEXT+=(--context "sources_db_enrichment_image_uri=$SCL_SOURCES_DB_ENRICHMENT_IMAGE_URI")
+[ -n "${SCL_SOURCES_KG_BUILD_IMAGE_URI:-}" ] && CONTEXT+=(--context "sources_kg_build_image_uri=$SCL_SOURCES_KG_BUILD_IMAGE_URI")
+[ -n "${SCL_SOURCES_PREPROCESSING_IMAGE_URI:-}" ] && CONTEXT+=(--context "sources_preprocessing_image_uri=$SCL_SOURCES_PREPROCESSING_IMAGE_URI")
 # Optional: enables the OoPS! pitfall scan, which sends the serialised ontology to this endpoint.
 [ -n "${SCL_OOPS_ENDPOINT:-}" ] && CONTEXT+=(--context "oops_endpoint=$SCL_OOPS_ENDPOINT")
 
