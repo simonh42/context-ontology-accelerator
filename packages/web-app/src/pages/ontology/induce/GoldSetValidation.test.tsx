@@ -16,6 +16,7 @@ const api = {
   applyGoldSetResult: vi.fn(),
   startGoldSetConfirmation: vi.fn(),
   startGoldSetValidation: vi.fn(),
+  fetchTurtleFromUrl: vi.fn(),
 };
 vi.mock("../../../services/ontology-engine", () => ({
   getGoldSetValidationJob: (...a: unknown[]) =>
@@ -24,6 +25,7 @@ vi.mock("../../../services/ontology-engine", () => ({
   startGoldSetConfirmation: (...a: unknown[]) =>
     api.startGoldSetConfirmation(...a),
   startGoldSetValidation: (...a: unknown[]) => api.startGoldSetValidation(...a),
+  fetchTurtleFromUrl: (...a: unknown[]) => api.fetchTurtleFromUrl(...a),
 }));
 vi.mock("@components/ApiClientProvider", () => ({ useApiClient: () => ({}) }));
 
@@ -147,6 +149,53 @@ describe("GoldSetValidation", () => {
     expect(
       (await screen.findByText("Apply fixed ontology")).closest("button"),
     ).toBeDisabled();
+  });
+
+  it("shows each output file side by side with its original once opened", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      downloads: {
+        ...COMPLETED.downloads!,
+        ontologyBeforeUrl: "https://s3/ob",
+        r2rmlBeforeUrl: "https://s3/rb",
+      },
+    });
+    const files: Record<string, string> = {
+      "https://s3/ob": ":A a owl:Class .\n:B a owl:Class .",
+      "https://s3/o":
+        ':A a owl:Class .\n:B a owl:Class ;\n  rdfs:comment "systolic, mm Hg" .',
+      "https://s3/rb": '<#TM> rr:tableName "p_bpxo" .',
+      "https://s3/r": '<#TM> rr:tableName "p_bpxo" .',
+    };
+    api.fetchTurtleFromUrl.mockImplementation(
+      async (url: string) => files[url],
+    );
+    renderPanel();
+    const ontology = await screen.findByText("Ontology: original and fixed");
+    expect(screen.getByText("R2RML: original and fixed")).toBeTruthy();
+    expect(api.fetchTurtleFromUrl).not.toHaveBeenCalled();
+
+    fireEvent.click(ontology);
+    expect(
+      await screen.findByText(/rdfs:comment "systolic, mm Hg" \./),
+    ).toBeTruthy();
+    expect(screen.getByText(/:B a owl:Class \.$/)).toBeTruthy(); // removed line, left side
+    expect(api.fetchTurtleFromUrl.mock.calls.map((c) => c[0]).sort()).toEqual([
+      "https://s3/o",
+      "https://s3/ob",
+    ]);
+
+    fireEvent.click(screen.getByText("R2RML: original and fixed"));
+    expect(await screen.findByText("No changes")).toBeTruthy();
+  });
+
+  it("hides the comparison for jobs without the original files", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    renderPanel();
+    await screen.findByText("3 → 5 / 5");
+    expect(screen.queryByText("Ontology: original and fixed")).toBeNull();
   });
 
   it("starts a confirmation", async () => {

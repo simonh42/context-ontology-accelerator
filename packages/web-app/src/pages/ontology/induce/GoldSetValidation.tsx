@@ -16,9 +16,12 @@ import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
+import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import { useApiClient } from "@components/ApiClientProvider";
+import { SideBySideDiff } from "@components/SideBySideDiff";
 import {
   applyGoldSetResult,
+  fetchTurtleFromUrl,
   getGoldSetValidationJob,
   startGoldSetConfirmation,
   startGoldSetValidation,
@@ -69,6 +72,60 @@ function statusType(
  * Validate via Gold Set: the start dialog plus the job's progress and result
  * (before/after per question, Apply, Confirm in scratch namespace, downloads).
  */
+/** One output file, original beside fixed; both are fetched the first time it is opened. */
+function GoldSetFileDiff({
+  title,
+  beforeUrl,
+  afterUrl,
+}: {
+  title: string;
+  beforeUrl: string;
+  afterUrl: string;
+}) {
+  const { t } = useAppI18n();
+  const [expanded, setExpanded] = useState(false);
+  const [texts, setTexts] = useState<{ before: string; after: string } | null>(
+    null,
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!expanded || texts) return;
+    let cancelled = false;
+    Promise.all([fetchTurtleFromUrl(beforeUrl), fetchTurtleFromUrl(afterUrl)])
+      .then(([before, after]) => {
+        if (!cancelled) setTexts({ before, after });
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setError(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [expanded, texts, beforeUrl, afterUrl]);
+
+  return (
+    <ExpandableSection
+      headerText={title}
+      expanded={expanded}
+      onChange={({ detail }) => setExpanded(detail.expanded)}
+    >
+      {error ? (
+        <Alert type="error">{error}</Alert>
+      ) : texts ? (
+        <SideBySideDiff
+          before={texts.before}
+          after={texts.after}
+          beforeLabel={t("Original")}
+          afterLabel={t("Fixed")}
+        />
+      ) : (
+        <StatusIndicator type="loading">{t("Loading")}</StatusIndicator>
+      )}
+    </ExpandableSection>
+  );
+}
+
 export function GoldSetValidation({
   namespaceId,
   proposalId,
@@ -369,6 +426,22 @@ export function GoldSetValidation({
                 },
               ]}
             />
+            {job.status === "completed" &&
+              job.downloads?.ontologyBeforeUrl &&
+              job.downloads?.r2rmlBeforeUrl && (
+                <SpaceBetween size="xs">
+                  <GoldSetFileDiff
+                    title={t("Ontology: original and fixed")}
+                    beforeUrl={job.downloads.ontologyBeforeUrl}
+                    afterUrl={job.downloads.ontologyUrl}
+                  />
+                  <GoldSetFileDiff
+                    title={t("R2RML: original and fixed")}
+                    beforeUrl={job.downloads.r2rmlBeforeUrl}
+                    afterUrl={job.downloads.r2rmlUrl}
+                  />
+                </SpaceBetween>
+              )}
             {conf && (
               <Alert
                 type={

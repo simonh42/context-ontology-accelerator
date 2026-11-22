@@ -194,6 +194,16 @@ class TestJobView:
         assert body["questions"][0] == {"id": "q1", "split": "train", "passedBefore": False, "passedAfter": True}
         assert set(body["downloads"]) == {"ontologyUrl", "r2rmlUrl", "diffUrl", "reportUrl"}
 
+    def test_completed_job_links_its_original_files_when_kept(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _complete(env)
+        for name in ("ontologyBefore", "r2rmlBefore"):
+            env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, name)] = "@prefix : <urn:x#> ."
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["downloads"]["ontologyBeforeUrl"].endswith(f"/jobs/{job_id}/before/ontology.ttl")
+        assert body["downloads"]["r2rmlBeforeUrl"].endswith(f"/jobs/{job_id}/before/r2rml.ttl")
+
     def test_a_job_of_another_proposal_is_not_found(self, env: FakeJobs) -> None:
         job_id = _complete(env)
         env.rows[job_id]["proposal_id"] = "other"

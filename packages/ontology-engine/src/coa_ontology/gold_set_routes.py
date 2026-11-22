@@ -194,9 +194,13 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
     }
     if out["status"] == "completed":
         ns, pid, jid = namespace, job["proposal_id"], job["job_id"]
-        out["downloads"] = {
-            f"{name}Url": jobs.presign_get(jobs.artifact_key(ns, pid, jid, name)) for name in jobs.ARTIFACTS
-        }
+        downloads = {}
+        for name in jobs.ARTIFACTS:
+            key = jobs.artifact_key(ns, pid, jid, name)
+            # Jobs from before the inputs were kept have no before/ files.
+            if name in jobs.REQUIRED_ARTIFACTS or jobs.object_size(key) is not None:
+                downloads[f"{name}Url"] = jobs.presign_get(key)
+        out["downloads"] = downloads
     conf = _sweep_confirmation(job, namespace)
     if isinstance(conf, dict):
         out["confirmation"] = {

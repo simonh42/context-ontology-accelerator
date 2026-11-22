@@ -360,6 +360,13 @@ structure GoldSetDownloads {
 
     /// The full report (Markdown).
     reportUrl: PresignedUrl
+
+    /// The ontology Turtle the job started from, for a side-by-side comparison.
+    /// Absent for jobs run before it was kept.
+    ontologyBeforeUrl: PresignedUrl
+
+    /// The R2RML Turtle the job started from. Absent for jobs run before it was kept.
+    r2rmlBeforeUrl: PresignedUrl
 }
 
 /// A scratch-namespace confirmation of a gold set job.

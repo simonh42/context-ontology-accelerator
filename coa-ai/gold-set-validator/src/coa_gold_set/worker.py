@@ -119,6 +119,9 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
     ontology, r2rml = proposal.get("ontology_turtle") or "", proposal.get("r2rml_turtle") or ""
     if not ontology or not r2rml:
         raise RuntimeError("the proposal has no ontology or R2RML")
+    # The inputs, for the console's side-by-side comparison with the fixed files.
+    for name, text in (("ontologyBefore", ontology), ("r2rmlBefore", r2rml)):
+        jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
 
     key_arn = os.environ.get("KIRO_API_KEY_SECRET_ARN", "")
     api_key = _secret_value(key_arn).strip() if key_arn else ""

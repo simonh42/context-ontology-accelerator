@@ -2554,4 +2554,11 @@ export const MESSAGES_JA = {
   After: "修正後",
   Pass: "合格",
   Fail: "不合格",
+  Original: "元のファイル",
+  Fixed: "修正後",
+  "Ontology: original and fixed": "オントロジー: 元のファイルと修正後",
+  "R2RML: original and fixed": "R2RML: 元のファイルと修正後",
+  "Side-by-side diff": "左右比較の差分",
+  "No changes": "変更はありません",
+  "{count} unchanged lines": "変更のない {count} 行",
 } as const;

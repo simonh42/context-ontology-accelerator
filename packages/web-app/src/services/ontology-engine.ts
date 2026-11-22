@@ -1017,6 +1017,9 @@ export interface GoldSetJob {
     r2rmlUrl: string;
     diffUrl: string;
     reportUrl: string;
+    /** The files the job started from; absent for jobs run before they were kept. */
+    ontologyBeforeUrl?: string;
+    r2rmlBeforeUrl?: string;
   };
   confirmation?: GoldSetConfirmation;
 }

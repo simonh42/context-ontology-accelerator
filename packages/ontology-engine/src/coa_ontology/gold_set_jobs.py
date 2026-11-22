@@ -36,7 +36,13 @@ ARTIFACTS = {
     "r2rml": ("fixed/r2rml.ttl", "text/turtle"),
     "diff": ("fixed/changes.diff", "text/plain"),
     "report": ("report.md", "text/markdown"),
+    # The inputs, kept so the console can compare them with the fixed files
+    # (the proposal itself may have moved on, e.g. after Apply).
+    "ontologyBefore": ("before/ontology.ttl", "text/turtle"),
+    "r2rmlBefore": ("before/r2rml.ttl", "text/turtle"),
 }
+# Artifacts every completed job has; the rest exist only for newer jobs.
+REQUIRED_ARTIFACTS = ("ontology", "r2rml", "diff", "report")
 
 
 def _region() -> str:
