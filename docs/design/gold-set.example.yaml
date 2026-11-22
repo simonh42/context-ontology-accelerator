@@ -1,0 +1,45 @@
+# Example gold set for an NHANES 2017-2018 / 2017-March 2020 blood-pressure namespace.
+# Answers were computed with the reference SQL against the CDC files as published.
+version: 1
+name: nhanes-blood-pressure
+questions:
+  - id: q1
+    question: In 2017-2018, how many people were told they have high blood pressure?
+    answer: 2137
+    match: number
+    reference_sql: SELECT count(*) FROM bpq_j WHERE bpq020 = 1
+  - id: q2
+    question: How many people are in the 2017-March 2020 data?
+    answer: 15560
+    match: number
+    reference_sql: SELECT count(*) FROM p_demo
+    notes: Adding demo_j gives 24814, which double-counts the 2017-2018 participants.
+  - id: q3
+    question: What is the average systolic blood pressure of adults by sex in 2017-March 2020?
+    answer: [[female, 121.5], [male, 126.4]]
+    match: rows
+    tolerance: 0.1
+    notes: Average of the available oscillometric readings, age 18 and over.
+  - id: q4
+    question: What share of US adults have been told they have high blood pressure?
+    answer: 31.7
+    match: number
+    tolerance: 0.1
+    notes: Survey-weighted with wtintprp; the unweighted share is 37.0. Refused / don't know excluded.
+  - id: q5
+    question: How many people refused or did not know whether they had been told they have high blood pressure, 2017-March 2020?
+    answer: 12
+    match: number
+    reference_sql: SELECT count(*) FROM p_bpq WHERE bpq020 IN (7, 9)
+  - id: q6
+    question: How do manual and automatic blood pressure readings compare for the same people?
+    answer: [[manual, 121.3], [oscillometric, 120.1]]
+    match: rows
+    tolerance: 0.1
+    split: holdout
+    notes: 2017-2018 only (5601 people with both first readings); no manual readings exist after 2018.
+  - id: r1
+    question: What was the average manual blood pressure in 2019-2020?
+    match: refusal
+    split: holdout
+    notes: Manual measurement was not done in the pre-pandemic release.
