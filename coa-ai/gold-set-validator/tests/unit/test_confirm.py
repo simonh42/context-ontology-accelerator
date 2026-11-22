@@ -57,6 +57,7 @@ class FakeClient:
         self.calls: list[str] = []
         self.fail_at = fail_at
         self.updated: dict = {}
+        self.uploaded: dict[str, str] = {}
 
     def _maybe_fail(self, step):
         self.calls.append(step)
@@ -68,6 +69,7 @@ class FakeClient:
             self._maybe_fail("create_namespace")
             return {"namespace": {"namespaceId": NEW_NS}}
         if path.endswith("/sources"):
+            assert body["databaseSource"]["name"], "CreateSource takes the name inside databaseSource"
             self._maybe_fail("create_source")
             return {"sourceId": "new-src"}
         self._maybe_fail("induce")
@@ -81,6 +83,13 @@ class FakeClient:
 
     def get_induction_job(self, ns, job):
         return {"status": "completed", "proposalId": "prop-1"}
+
+    def get_proposal_upload_urls(self, ns, pid):
+        return {"revisionId": "rev-1", "ontologyPutUrl": "https://s3/o", "r2rmlPutUrl": "https://s3/r"}
+
+    def put_presigned(self, url, data, content_type, *, extra_headers=None):
+        assert extra_headers == {"If-None-Match": "*"} and content_type == "text/turtle"
+        self.uploaded[url] = data.decode()
 
     def update_proposal(self, ns, body):
         self._maybe_fail("update")
@@ -97,7 +106,11 @@ class FakeClient:
             return {"result": {"resultRows": [{"answer": "NOT_ANSWERABLE_RANGE: none"}]}}
         return {"result": {"resultRows": [{"n": 5}], "queryUsed": "SELECT 5"}}
 
+    def update_namespace_status(self, ns, status):
+        self.calls.append(f"status:{status}")
+
     def delete_namespace(self, ns):
+        assert self.calls[-1] == "status:ARCHIVED", "a namespace must be archived before deletion"
         self.calls.append("delete_namespace")
 
 
@@ -141,7 +154,13 @@ class TestConfirmation:
         assert result.passed == ["q1", "r1"]
         assert secrets.history[0] == f"aaaa {NEW_NS}" and secrets.value == "aaaa"
         assert client.calls[-1] == "delete_namespace" and result.deleted
-        assert '"new-src"' in client.updated["r2rmlTurtle"] and client.updated["proposalId"] == "prop-1"
+        assert '"new-src"' in client.uploaded["https://s3/r"] and NEW_NS in client.uploaded["https://s3/o"]
+        assert client.updated == {
+            "proposalId": "prop-1",
+            "ontologyUploaded": True,
+            "r2rmlUploaded": True,
+            "uploadRevisionId": "rev-1",
+        }
 
     def test_failure_still_restores_tag_and_deletes_namespace(self, tmp_path):
         client, secrets = FakeClient(fail_at="accept"), FakeSecrets()

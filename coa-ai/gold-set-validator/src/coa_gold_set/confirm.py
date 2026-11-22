@@ -38,7 +38,6 @@ from .scoring import Answer, score
 _INDUCED_PREFIX_RE = re.compile(r"http://coa\.amazon\.com/namespace/([0-9a-f-]{36})/ontology/induced#")
 _DATASOURCE_RE = re.compile(r'(coa:datasourceId|<http://coa\.amazon\.com/vocab/coa#datasourceId>)\s+"([^"]+)"')
 _NOT_ANSWERABLE_RE = re.compile(r"^NOT_ANSWERABLE_(RANGE|FIELD):")
-_MAX_INLINE_TURTLE = 5_000_000
 _SOURCE_READY = {"PENDING_REVIEW"}
 _SOURCE_FAILED = {"SCAN_FAILED", "APPROVAL_FAILED", "REJECTED", "DELETE_FAILED"}
 
@@ -205,9 +204,8 @@ class Confirmation:
     def _register_source(self, deadline: float) -> None:
         ns = self.result.namespace_id
         body = {
-            "name": "gold-set-confirmation",
             "sourceType": "DATABASE",
-            "databaseSource": {"jdbcConfiguration": self.s.jdbc_configuration},
+            "databaseSource": {"name": "gold-set-confirmation", "jdbcConfiguration": self.s.jdbc_configuration},
         }
         out = self.client.post_idempotent(f"/namespaces/{ns}/sources", body, str(uuid.uuid4()))
         src = out.get("source") or out
@@ -254,9 +252,21 @@ class Confirmation:
     def _replace_and_accept(self, deadline: float) -> None:
         ns, pid = self.result.namespace_id, self.result.proposal_id
         onto, r2rml = rewrite_for_namespace(self.ontology, self.r2rml, ns, self.result.source_id)
-        if len(onto.encode()) + len(r2rml.encode()) > _MAX_INLINE_TURTLE:
-            raise RuntimeError("the fixed proposal is too large to send inline (over 5 MB)")
-        self.client.update_proposal(ns, {"proposalId": pid, "ontologyTurtle": onto, "r2rmlTurtle": r2rml})
+        # Upload, then point the proposal at the revision: the API's WAF refuses request
+        # bodies over 8 KB, so the Turtle cannot travel inline (the console does the same).
+        urls = self.client.get_proposal_upload_urls(ns, pid)
+        headers = {"If-None-Match": "*"}
+        self.client.put_presigned(urls["ontologyPutUrl"], onto.encode(), "text/turtle", extra_headers=headers)
+        self.client.put_presigned(urls["r2rmlPutUrl"], r2rml.encode(), "text/turtle", extra_headers=headers)
+        self.client.update_proposal(
+            ns,
+            {
+                "proposalId": pid,
+                "ontologyUploaded": True,
+                "r2rmlUploaded": True,
+                "uploadRevisionId": urls["revisionId"],
+            },
+        )
         self._step("replaced the proposal's ontology and R2RML with the fixed ones; accepting")
         self.client.accept_proposal(ns, pid)
         self._poll(
@@ -301,14 +311,16 @@ class Confirmation:
                     self.secrets.untag_resource(SecretId=self._secret_arn(), TagKeys=[self._tag_key()])
                 self._step("restored the secret's namespace tag")
             except Exception as e:  # noqa: BLE001
-                self._step(f"could NOT restore the secret's namespace tag ({type(e).__name__}); restore it by hand")
+                self._step(f"could NOT restore the secret's namespace tag ({str(e)[:200]}); restore it by hand")
         if self.result.namespace_id and not self.s.keep_namespace:
             try:
+                # COA deletes only an ARCHIVED (or DELETE_FAILED) namespace.
+                self.client.update_namespace_status(self.result.namespace_id, "ARCHIVED")
                 self.client.delete_namespace(self.result.namespace_id)
                 self.result.deleted = True
                 self._step("namespace deletion started")
             except Exception as e:  # noqa: BLE001
-                self._step(f"could NOT delete namespace {self.result.namespace_id} ({type(e).__name__})")
+                self._step(f"could NOT delete namespace {self.result.namespace_id}: {str(e)[:300]}")
 
     def _poll(self, fetch, done, failed, deadline: float, what: str, interval: float = 15.0) -> dict[str, Any]:  # noqa: ANN001
         last: dict[str, Any] = {}
