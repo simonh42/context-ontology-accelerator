@@ -36,10 +36,11 @@ from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, tier1_findings
 from .executors import Target
 from .gold_set import GoldSet
-from .prompts import AGENT_RULES, FEEDBACK, STALL_NUDGE, TASK
+from .prompts import AGENT_RULES, DOCS_SECTION, FEEDBACK, STALL_NUDGE, TASK
 from .sandbox import EmbeddingCache
 
 MIN_SESSION_SECS = 120.0
+DOC_SUFFIXES = {".md", ".txt", ".csv", ".json", ".yaml", ".yml", ".ttl", ".html", ".htm"}
 
 
 @dataclass
@@ -110,8 +111,10 @@ class Harness:
         sql_model_id: str | None = None,
         kiro_model: str | None = None,
         cache_path: Path | None = None,
+        docs_dir: Path | None = None,
     ) -> None:
         """Bind the run's inputs; nothing is written until :meth:`run`."""
+        self.docs_dir = docs_dir
         self.gold = gold_set
         self.target = target
         self.original = (ontology_turtle, r2rml_turtle)
@@ -124,6 +127,7 @@ class Harness:
         self.cache = EmbeddingCache(cache_path or (self.harness_dir / "embeddings.jsonl"))
         self.evaluator = Evaluator(target, self.cache, model_id=sql_model_id)
         self.baseline_keys: set[str] = set()
+        self.n_docs = 0
 
     # ── Layout ──────────────────────────────────────────────────────────
 
@@ -145,6 +149,22 @@ class Harness:
         (self.harness_dir / "baseline_findings.json").write_text(json.dumps(sorted(self.baseline_keys)), "utf-8")
         agent_view = [q.for_agent() for q in self.gold.train]
         (self.workspace / "gold_set.json").write_text(json.dumps(agent_view, indent=2), encoding="utf-8")
+        self.n_docs = self._copy_docs()
+
+    def _copy_docs(self) -> int:
+        """Copy the reference documents (text files only) into ``workspace/docs``."""
+        if self.docs_dir is None:
+            return 0
+        target = self.workspace / "docs"
+        target.mkdir(exist_ok=True)
+        count = 0
+        for path in sorted(self.docs_dir.rglob("*")):
+            if path.is_file() and not path.is_symlink() and path.suffix.lower() in DOC_SUFFIXES:
+                dest = target / path.relative_to(self.docs_dir)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, dest)
+                count += 1
+        return count
 
     # ── Verification ────────────────────────────────────────────────────
 
@@ -200,6 +220,7 @@ class Harness:
                     dialect=self.target.dialect,
                     checker_cmd=checker_cmd,
                     vocab_uri=VOCAB_URI,
+                    docs_section=DOCS_SECTION.format(n_docs=self.n_docs) if self.n_docs else "",
                 ),
                 encoding="utf-8",
             )

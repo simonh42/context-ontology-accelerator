@@ -55,8 +55,62 @@ uv run coa-gold-set validate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --
 | `transcript.log` | The agent's sessions |
 | `workspace/`, `harness/` | The agent's working copy, and what it is judged against |
 
-Nothing is uploaded or accepted. To use the fixed ontology, save it to the proposal
-and accept the proposal as usual.
+`validate` uploads and accepts nothing. To use the fixed ontology, save it to the
+proposal and accept the proposal as usual.
+
+Give the agent reference documents with `--docs DIR` (text files: `.md`, `.txt`,
+`.csv`, `.json`, `.yaml`, `.ttl`, `.html`). They are copied into the workspace's
+`docs/`. Use this when the physical names say nothing and the meaning lives in a
+codebook or data dictionary.
+
+## Confirming on the real path
+
+`confirm` checks a fixed ontology against the deployment itself, in a throw-away
+namespace, so nothing about your real namespaces changes:
+
+1. creates a scratch namespace (`gold-set-<time>`);
+2. adds it to the credential secret's `<prefix>:namespace` tag (registration needs it);
+3. registers the same database, and waits for the scan and enrichment;
+4. approves the source and induces a proposal;
+5. replaces the proposal's ontology and R2RML with the fixed ones (pointed at the scratch
+   namespace and source), and accepts it;
+6. asks every gold question through `POST /namespaces/{id}/query`: the full tier
+   cascade, with guardrails;
+7. restores the secret's tag and deletes the namespace (also when a step fails).
+
+```bash
+uv run coa-gold-set confirm --ontology runs/x/fixed/ontology.ttl --r2rml runs/x/fixed/r2rml.ttl \
+  --gold-set g.yaml --config confirm.yaml --out runs/x/confirmation.json
+
+# or at the end of a validate run
+uv run coa-gold-set validate ... --confirm confirm.yaml
+```
+
+`confirm.yaml`:
+
+```yaml
+api_url: https://<api-id>.execute-api.<region>.amazonaws.com/prod   # the api stack's ApiEndpoint
+token_file: ~/.coa/id-token        # an ID token from the web app client (UserPoolClientId)
+owner_email: <namespace owner email>
+jdbc_configuration:                # as in CreateSource; the same database the gold set uses
+  engine: POSTGRESQL
+  host: <host>
+  port: 5432
+  databaseName: <database>
+  credentialSecretArn: <read-only secret ARN>
+  schemaFilter: public
+secret_tag_prefix: coa             # the deployment's resource_prefix
+region: <region>
+keep_namespace: false              # true keeps the scratch namespace for inspection
+```
+
+The token file is read on every request, so you can refresh it during a long run; keep
+it readable only by you (`chmod 600`). The AWS credentials in effect need
+`secretsmanager:DescribeSecret`, `TagResource` and `UntagResource` on the secret. A run
+takes about 10 to 20 minutes, mostly scan, enrichment, induction and accept.
+
+The query endpoint is REST, which API Gateway cuts off at 29 seconds; a question that
+falls through to Tier 3 synthesis can time out and is scored as a failure.
 
 ## Gold set format
 
@@ -124,6 +178,14 @@ policies; if `ROLES_TABLE_NAME` is set in your environment, unset it.
 the V3 engine, which ignores the agent's command allowlist, so the agent could not
 run the checker. The harness passes `--v2`; set `KIRO_CLI_PATH` to a kiro-cli that
 supports it.
+
+**`confirm` fails at registration with a 400 about the namespace tag.** The scratch
+namespace could not be added to the secret's tag: the tag already lists six namespaces
+(the maximum), or `secret_tag_prefix` is not the deployment's resource prefix.
+
+**`confirm` reports `could NOT restore the secret's namespace tag`.** Put the tag back by
+hand. The step that added the scratch namespace records the original value
+(`... tag (was: '<value>')`) in the output and in `confirmation.json`.
 
 **`DatabaseResumingException` delays.** An Aurora Serverless v2 cluster with a minimum
 of 0 ACU pauses when idle; the executor waits for it to resume (about 15 seconds).

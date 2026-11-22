@@ -98,8 +98,8 @@ arithmetic (integer division of integer columns is the classic trap).
 
 ## Decisions
 
-Chosen: D1 = A + B (B implemented in phase 1; A, the scratch-namespace confirmation,
-is still to do), D2 = CLI first, D3 = ontology and R2RML only.
+Chosen: D1 = A + B (B is the agent's checker; A is `coa-gold-set confirm`, or
+`validate --confirm`), D2 = CLI first, D3 = ontology and R2RML only.
 
 ### D1. How the checker evaluates a candidate ontology
 

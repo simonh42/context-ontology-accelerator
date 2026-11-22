@@ -13,6 +13,7 @@ verdicts (no agent). ``validate`` runs the full loop and writes the fixed ontolo
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import sys
 import time
@@ -50,18 +51,33 @@ def main(argv: list[str] | None = None) -> int:
     va.add_argument("--timeout-minutes", type=float, default=60.0)
     va.add_argument("--idle-minutes", type=float, default=10.0)
     va.add_argument("--kiro-model", default=None, help="kiro-cli model for the fixing agent")
+    va.add_argument("--docs", type=Path, default=None, help="reference documents the agent may read")
+    va.add_argument(
+        "--confirm", type=Path, default=None, help="confirm.yaml: also confirm the result in a scratch namespace"
+    )
+    co = sub.add_parser("confirm", help="accept the ontology into a scratch namespace and ask the deployment")
+    co.add_argument("--ontology", required=True, type=Path)
+    co.add_argument("--r2rml", required=True, type=Path)
+    co.add_argument("--gold-set", required=True, type=Path)
+    co.add_argument("--config", required=True, type=Path, help="confirm.yaml")
+    co.add_argument("--out", type=Path, default=None, help="write the result as JSON here")
     parser.add_argument("-v", "--verbose", action="store_true", help="log at INFO to stderr")
     args = parser.parse_args(argv)
     configure_logs(verbose=args.verbose)
 
     gold = load_gold_set(args.gold_set)
-    target = load_target(args.target)
     ontology = args.ontology.read_text(encoding="utf-8")
     r2rml = args.r2rml.read_text(encoding="utf-8")
 
+    if args.command == "confirm":
+        return _confirm(args.config, gold, ontology, r2rml, args.out)
+
+    target = load_target(args.target)
+
     if args.command == "evaluate":
         evaluator = Evaluator(target, EmbeddingCache(args.cache), model_id=args.sql_model)
-        evaluation = evaluator.evaluate(ontology, r2rml, gold.questions)
+        with contextlib.redirect_stdout(sys.stderr):  # library metric lines
+            evaluation = evaluator.evaluate(ontology, r2rml, gold.questions)
         if args.json:
             print(json.dumps(evaluation.to_dict(), indent=2, default=str))
         elif evaluation.parse_error:
@@ -96,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         sql_model_id=args.sql_model,
         kiro_model=args.kiro_model,
         cache_path=args.cache,
+        docs_dir=args.docs,
     )
     result = harness.run()
     n_h = len(gold.holdout)
@@ -104,7 +121,34 @@ def main(argv: list[str] | None = None) -> int:
         f"holdout {len(result.before.holdout_passed)}->{len(result.after.holdout_passed)}/{n_h}. "
         f"Fixed ontology: {out / 'fixed'}; report: {out / 'report.md'}"
     )
+    if args.confirm:
+        fixed = out / "fixed"
+        rc = _confirm(
+            args.confirm,
+            gold,
+            (fixed / "ontology.ttl").read_text("utf-8"),
+            (fixed / "r2rml.ttl").read_text("utf-8"),
+            out / "confirmation.json",
+        )
+        return 0 if result.succeeded and rc == 0 else 1
     return 0 if result.succeeded else 1
+
+
+def _confirm(config: Path, gold, ontology: str, r2rml: str, out: Path | None) -> int:  # noqa: ANN001
+    """Run the scratch-namespace confirmation; 0 when every train question passes."""
+    from .confirm import Confirmation, load_confirm_settings
+
+    result = Confirmation(load_confirm_settings(config), gold, ontology, r2rml).run()
+    if out:
+        out.write_text(json.dumps(result.to_dict(), indent=2, default=str), encoding="utf-8")
+    train = {q.id for q in gold.train}
+    holdout = {q.id for q in gold.holdout}
+    passed = set(result.passed)
+    print(
+        f"confirmation: train {len(passed & train)}/{len(train)}, holdout {len(passed & holdout)}/{len(holdout)}"
+        + (f"; error: {result.error}" if result.error else "")
+    )
+    return 0 if not result.error and train <= passed else 1
 
 
 if __name__ == "__main__":

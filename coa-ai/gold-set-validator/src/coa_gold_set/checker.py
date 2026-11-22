@@ -17,6 +17,7 @@ the same check itself and only its result counts.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -47,7 +48,9 @@ def run_check(workspace: Path, harness: Path, only: list[str] | None = None) -> 
         EmbeddingCache(harness / "embeddings.jsonl"),
         model_id=config.get("model_id"),
     )
-    evaluation = evaluator.evaluate(ontology, r2rml, questions)
+    # Libraries print metric lines (CloudWatch EMF) to stdout; keep them out of the report.
+    with (harness / "checker.log").open("a", encoding="utf-8") as log, contextlib.redirect_stdout(log):
+        evaluation = evaluator.evaluate(ontology, r2rml, questions)
     baseline = set(json.loads((harness / "baseline_findings.json").read_text("utf-8")))
     return evaluation, render(evaluation, baseline, harness, ontology, r2rml, questions)
 

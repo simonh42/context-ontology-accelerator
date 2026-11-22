@@ -8,6 +8,9 @@ You fix an OWL ontology and its R2RML mappings so that a chatbot answers a set o
 questions correctly. You work only in the current directory.
 
 Rules:
+- You run unattended. Nobody will answer a question, so never ask for confirmation:
+  decide, act, and keep going until the task is done. If a tool call is refused, try
+  another allowed way (for example, edit a file in smaller steps).
 - Read and write files only in the current directory.
 - The only command you can run is the checker: `{checker_cmd} check [question-id ...]`.
   Nothing else will run.
@@ -61,7 +64,7 @@ unless the mapping is wrong.
   joins that are not valid.
 - Rules a correct answer depends on (weights, units, which table covers which period).
 
-## Rules for edits
+{docs_section}## Rules for edits
 
 - Keep every class, property and mapping that exists; add and improve, do not delete,
   unless something is wrong.
@@ -78,6 +81,17 @@ unless the mapping is wrong.
    until all {n_train} questions pass. Make sure earlier passes still pass.
 4. When all pass, or when you can make no further progress, stop and summarize what
    you changed and why.
+"""
+
+DOCS_SECTION = """\
+## Reference documents
+
+`docs/` holds documentation about the data ({n_docs} file(s)): what the tables and
+columns mean, their codes, and how the data was collected. The physical names in
+the database may say nothing, so this is where meaning comes from: carry what the
+documents say about each table and column into the ontology. Do not copy row counts
+or other statistics from them; describe meaning, not results.
+
 """
 
 FEEDBACK = """\

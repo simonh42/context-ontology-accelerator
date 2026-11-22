@@ -1,0 +1,50 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+import re
+
+import pytest
+from coa_gold_set import kiro
+from coa_gold_set.harness import Harness
+
+pytestmark = pytest.mark.unit
+
+
+class TestDocs:
+    def test_only_text_files_are_copied(self, tmp_path):
+        src = tmp_path / "docs"
+        (src / "sub").mkdir(parents=True)
+        (src / "t01.md").write_text("# t01")
+        (src / "sub" / "notes.txt").write_text("x")
+        (src / "data.xpt").write_bytes(b"\0")
+        (src / "link.md").symlink_to(src / "t01.md")
+        h = Harness.__new__(Harness)
+        h.docs_dir, h.workspace = src, tmp_path / "ws"
+        h.workspace.mkdir()
+        assert h._copy_docs() == 2
+        assert sorted(p.relative_to(h.workspace).as_posix() for p in h.workspace.rglob("*.*")) == [
+            "docs/sub/notes.txt",
+            "docs/t01.md",
+        ]
+
+    def test_no_docs(self, tmp_path):
+        h = Harness.__new__(Harness)
+        h.docs_dir, h.workspace = None, tmp_path
+        assert h._copy_docs() == 0
+
+
+class TestAgentSandbox:
+    def test_only_the_checker_is_allowed(self, tmp_path):
+        cmd = kiro.checker_command("/venv/bin/python")
+        config = kiro.agent_config(tmp_path, cmd, "rules")
+        allowed = config["toolsSettings"]["execute_bash"]["allowedCommands"][0]
+        assert config["toolsSettings"]["execute_bash"]["denyByDefault"] is True
+        assert re.match(allowed, f"{cmd} check")
+        assert re.match(allowed, f"{cmd} check q1 q-2")
+        for bad in (f"{cmd} check | grep x", f"{cmd} check; rm x", f"{cmd} check $(id)", "aws sts get-caller-identity"):
+            assert not re.match(allowed, bad)
+        assert config["toolsSettings"]["fs_write"]["allowedPaths"] == [str(tmp_path), f"{tmp_path}/**"]
+
+    def test_v2_engine_and_no_interactive(self):
+        argv = kiro.kiro_command("go", resume=True, model=None)
+        assert argv[1:4] == ["--v2", "chat", "--no-interactive"] and argv[-2:] == ["--resume", "go"]
