@@ -17,6 +17,7 @@ import base64
 import json
 import logging
 import os
+import re
 from urllib import request as urllib_request
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlencode
@@ -25,6 +26,8 @@ from coa_common import resolve_region
 from coa_common.constants import validate_namespace_id
 from coa_common.idempotency import idempotent_create
 from coa_common.logging import setup_logging
+
+from coa_ontology.gold_set_headers import API_URL_HEADER, CALLER_EMAIL_HEADER, CALLER_TOKEN_HEADER, CONFIRM_RESOURCE
 
 # JSON logs for this module and for coa_common.idempotency's structlog events.
 setup_logging(os.environ.get("LOG_LEVEL", "INFO"))
@@ -68,6 +71,7 @@ _IDEMPOTENT_POSTS = {
     "/namespaces/{namespaceId}/ontology/foundational/{key}/load": "LoadFoundationalOntology",
     "/namespaces/{namespaceId}/proposals/{proposalId}/validate": "ValidateProposal",
     "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints": "InferConstraints",
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate": ("StartGoldSetValidation"),
 }
 
 # Map API Gateway paths to ontology-engine paths
@@ -97,6 +101,21 @@ _PATH_MAP = {
     ),
     "/namespaces/{namespaceId}/proposals/{proposalId}/compile-constraints": (
         "/ontology/proposals/{proposalId}/compile-constraints"
+    ),
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/upload-url": (
+        "/ontology/proposals/{proposalId}/gold-set/upload-url"
+    ),
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate": (
+        "/ontology/proposals/{proposalId}/gold-set/validate"
+    ),
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}": (
+        "/ontology/proposals/{proposalId}/gold-set/jobs/{jobId}"
+    ),
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/apply": (
+        "/ontology/proposals/{proposalId}/gold-set/jobs/{jobId}/apply"
+    ),
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm": (
+        "/ontology/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm"
     ),
     "/namespaces/{namespaceId}/proposals/update": "/ontology/proposals/update",
     "/namespaces/{namespaceId}/proposals/reject": "/ontology/proposals/reject",
@@ -319,6 +338,36 @@ def handler(event: dict, context) -> dict:
     return _forward(event, timeout=_BACKEND_TIMEOUT_SECONDS)
 
 
+_GOLD_SET_CONFIRM = CONFIRM_RESOURCE
+
+
+def _caller_headers(event: dict, event_headers: dict) -> dict[str, str]:
+    """The caller's bearer token and authorizer-verified email, for the confirm route only."""
+    auth = event_headers.get("authorization") or event_headers.get("Authorization") or ""
+    token = auth[7:].strip() if auth[:7].lower() == "bearer " else auth.strip()
+    context = ((event.get("requestContext") or {}).get("authorizer")) or {}
+    out = {}
+    if token:
+        out[CALLER_TOKEN_HEADER] = token
+    if context.get("email"):
+        out[CALLER_EMAIL_HEADER] = str(context["email"])
+    api_url = _public_api_url(event)
+    if api_url:
+        out[API_URL_HEADER] = api_url
+    return out
+
+
+def _public_api_url(event: dict) -> str:
+    """The base URL the caller reached this API on (stage or custom-domain base path included)."""
+    rc = event.get("requestContext") or {}
+    domain = str(rc.get("domainName") or "")
+    full_path, path = str(rc.get("path") or ""), str(event.get("path") or "")
+    if not domain or not re.fullmatch(r"[A-Za-z0-9.-]+", domain):
+        return ""
+    prefix = full_path[: -len(path)] if path and full_path.endswith(path) else ""
+    return f"https://{domain}{prefix}/"
+
+
 def _forward(event: dict, *, timeout: float) -> dict:
     """Proxy one API Gateway event to the ontology-engine and return its response.
 
@@ -359,6 +408,11 @@ def _forward(event: dict, *, timeout: float) -> dict:
     event_headers = event.get("headers") or {}
     content_type = event_headers.get("content-type") or event_headers.get("Content-Type") or "application/json"
     headers = {"Content-Type": content_type}
+    if resource == _GOLD_SET_CONFIRM:
+        # The confirmation acts AS the caller (it calls the public API with their
+        # token), so this one route hands the backend the caller's bearer token and
+        # the authorizer-verified email. No other route forwards credentials.
+        headers.update(_caller_headers(event, event_headers))
     data: bytes | None = None
     if event.get("isBase64Encoded") and body:
         data = base64.b64decode(body)

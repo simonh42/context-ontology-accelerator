@@ -23,9 +23,9 @@ from typing import Any
 
 from rdflib import OWL, RDF, Graph
 
-from .executors import RdsDataExecutor, Target
+from .executors import Target, build_executor
 from .gold_set import GoldQuestion
-from .sandbox import EmbeddingCache, Sandbox, load_candidate
+from .sandbox import SANDBOX_NAMESPACE, EmbeddingCache, Sandbox, load_candidate
 from .scoring import Answer, Score, score
 
 DEFAULT_CONCURRENCY = 4
@@ -147,7 +147,7 @@ class Evaluator:
         self._target = target
         self._cache = cache
         self._model_id = model_id
-        self._region = region or target.executor.region
+        self._region = region or target.region
         self._concurrency = concurrency
 
     def evaluate(self, ontology_turtle: str, r2rml_turtle: str, questions: list[GoldQuestion]) -> Evaluation:
@@ -160,7 +160,15 @@ class Evaluator:
         if not oid:
             return Evaluation(results=[], findings=[], mapped_classes=0, parse_error="no owl:Ontology in ontology.ttl")
         findings = tier1_findings(ontology_turtle)
-        sandbox = load_candidate(ontology_turtle, r2rml_turtle, ontology_id=oid, cache=self._cache)
+        # In a deployment the executor resolves sources by the REAL namespace, so
+        # the sandbox is labelled with it (its stores are still in memory only).
+        sandbox = load_candidate(
+            ontology_turtle,
+            r2rml_turtle,
+            ontology_id=oid,
+            cache=self._cache,
+            namespace=self._target.namespace or SANDBOX_NAMESPACE,
+        )
         results = asyncio.run(self._answer_all(sandbox, questions))
         return Evaluation(results=results, findings=findings, mapped_classes=sandbox.mapped_class_count)
 
@@ -191,15 +199,17 @@ class Evaluator:
         from coa_serve.tier2.cedar_authorizer import RealCedarAuthorizer
 
         generator = SQLGenerator(llm_client=llm, vector_client=LocalVectorClient(sandbox.vectors))
+        executor = build_executor(self._target)
         # The real Cedar engine on the shipped seed policies, for a platform admin
         # (CHECKER_PROFILE): the check judges the ontology, not a caller's grants,
         # but every statement still goes through the same safety and Cedar checks.
         return NLtoSQLStrategy(
             sql_generator=generator,
             firewall=SQLFirewall(cedar_authorizer=RealCedarAuthorizer(allow_without_roles=True)),
-            query_executor=RdsDataExecutor(self._target),
+            query_executor=executor,
             oss_ontology_index="",
             graph_client=LocalGraphClient(sandbox.neptune),
+            sources_registry=getattr(executor, "sources_registry", None),
         )
 
     async def _answer(self, strategy: Any, namespace: str, q: GoldQuestion) -> QuestionResult:

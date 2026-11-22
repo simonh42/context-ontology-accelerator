@@ -43,6 +43,12 @@
 !packages/ontology-engine/requirements.txt
 !packages/ontology-engine/tests/fixtures/data-catalog/sample_data/
 
+# Allow the gold-set worker (Validate via Gold Set); it installs ontology-engine as a package
+!packages/ontology-engine/pyproject.toml
+!coa-ai/gold-set-validator/Dockerfile
+!coa-ai/gold-set-validator/pyproject.toml
+!coa-ai/gold-set-validator/src/
+
 # Allow smithy-generated models
 !smithy-generated/control-plane-python-server/
 

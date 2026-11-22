@@ -50,8 +50,11 @@ use com.amazon.semanticcontext.ontologygraph#IngestOntologyFromS3
 use com.amazon.semanticcontext.ontologygraph#ListOntologies
 use com.amazon.semanticcontext.ontologygraph#UploadOntology
 use com.amazon.semanticcontext.ontologyinduction#AcceptProposal
+use com.amazon.semanticcontext.ontologyinduction#ApplyGoldSetResult
 use com.amazon.semanticcontext.ontologyinduction#CancelProposal
 use com.amazon.semanticcontext.ontologyinduction#CompileConstraints
+use com.amazon.semanticcontext.ontologyinduction#GetGoldSetUploadUrl
+use com.amazon.semanticcontext.ontologyinduction#GetGoldSetValidationJob
 use com.amazon.semanticcontext.ontologyinduction#GetInductionJob
 use com.amazon.semanticcontext.ontologyinduction#GetInferConstraintsJob
 use com.amazon.semanticcontext.ontologyinduction#GetProposal
@@ -65,6 +68,8 @@ use com.amazon.semanticcontext.ontologyinduction#ListProposals
 use com.amazon.semanticcontext.ontologyinduction#LoadFoundationalOntology
 use com.amazon.semanticcontext.ontologyinduction#RejectProposals
 use com.amazon.semanticcontext.ontologyinduction#RepairProposalDatatypes
+use com.amazon.semanticcontext.ontologyinduction#StartGoldSetConfirmation
+use com.amazon.semanticcontext.ontologyinduction#StartGoldSetValidation
 use com.amazon.semanticcontext.ontologyinduction#StartInduction
 use com.amazon.semanticcontext.ontologyinduction#UpdateProposal
 use com.amazon.semanticcontext.ontologyinduction#ValidateProposal
@@ -200,6 +205,11 @@ service ControlPlaneService {
         CompileConstraints
         ValidateProposal
         GetProposalValidationJob
+        GetGoldSetUploadUrl
+        StartGoldSetValidation
+        GetGoldSetValidationJob
+        ApplyGoldSetResult
+        StartGoldSetConfirmation
         RepairProposalDatatypes
         GetInferConstraintsJob
         // ── Foundational ontologies ─────────────────────────────────────

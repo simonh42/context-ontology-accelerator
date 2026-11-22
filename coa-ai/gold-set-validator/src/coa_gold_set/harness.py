@@ -24,6 +24,7 @@ import os
 import shutil
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -112,8 +113,15 @@ class Harness:
         kiro_model: str | None = None,
         cache_path: Path | None = None,
         docs_dir: Path | None = None,
+        on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
-        """Bind the run's inputs; nothing is written until :meth:`run`."""
+        """Bind the run's inputs; nothing is written until :meth:`run`.
+
+        ``on_progress`` receives a snapshot after the input check and after every
+        session: ``phase``, before/best train and holdout pass counts, and the
+        sessions so far.
+        """
+        self.on_progress = on_progress
         self.docs_dir = docs_dir
         self.gold = gold_set
         self.target = target
@@ -206,10 +214,13 @@ class Harness:
         self.prepare()
         onto, r2rml = self.original
         n_train = len(self.gold.train)
+        self._progress("checking the input ontology")
         before = self.verify(onto, r2rml)
+        self.before = before
         _log(f"before: {before.summary(n_train)}; holdout {len(before.holdout_passed)}/{len(self.gold.holdout)}")
         best: tuple[Verdict, str, str] = (before, onto, r2rml)
         sessions: list[dict[str, Any]] = []
+        self._progress("agent working", best=before, sessions=sessions)
 
         if len(before.train_passed) < n_train:
             checker_cmd = kiro.checker_command(sys.executable)
@@ -232,9 +243,35 @@ class Harness:
         self._write_outputs(result, fixed_onto, fixed_r2rml)
         return result
 
+    def _progress(self, phase: str, *, best: Verdict | None = None, sessions: list | None = None) -> None:
+        """Report a progress snapshot (best effort: a failing callback never stops the run)."""
+        if self.on_progress is None:
+            return
+        before = getattr(self, "before", None)
+        snapshot = {
+            "phase": phase,
+            "train_count": len(self.gold.train),
+            "holdout_count": len(self.gold.holdout),
+            "train_passed_before": len(before.train_passed) if before else None,
+            "holdout_passed_before": len(before.holdout_passed) if before else None,
+            "train_passed_after": len(best.train_passed) if best else None,
+            "holdout_passed_after": len(best.holdout_passed) if best else None,
+            "sessions": list(sessions or []),
+        }
+        try:
+            self.on_progress(snapshot)
+        except Exception as e:  # noqa: BLE001
+            _log(f"progress callback failed: {type(e).__name__}")
+
     def _agent_loop(self, best: tuple[Verdict, str, str], n_train: int):  # noqa: ANN202
         env = dict(os.environ)
         env[HARNESS_ENV] = str(self.harness_dir.resolve())
+        if env.get("KIRO_API_KEY"):
+            # Headless (API key): give the run its own HOME, so concurrent runs never
+            # share kiro-cli's session store and --resume finds this run's conversation.
+            home = self.out / "kiro-home"
+            home.mkdir(parents=True, exist_ok=True)
+            env["HOME"] = str(home)
         deadline = time.monotonic() + self.budget.total_seconds
         message = "Complete the task described in TASK.md in this directory."
         sessions: list[dict[str, Any]] = []
@@ -273,6 +310,7 @@ class Harness:
             _log(f"session {len(sessions)} rc={rc}: {summary}; holdout {len(verdict.holdout_passed)}")
             if verdict.clean and len(verdict.train_passed) > len(best[0].train_passed):
                 best = (verdict, onto, r2rml)
+            self._progress("agent working", best=best[0], sessions=sessions)
             if verdict.clean and len(verdict.train_passed) == n_train:
                 break
             if rc == kiro.STALLED_RC and stalls < self.budget.max_stall_resumes:

@@ -25,7 +25,9 @@ import {
   resolveContext,
   guardrailProfileResources,
   resolvePreferIpv4BuildArgs,
+  namespaceTagKey,
 } from "../../context";
+import { GoldSetWorker } from "../../constructs/gold-set-worker";
 import { bundlePython } from "../../utils/python-bundling";
 import {
   GRAPH_SOURCES_ENV,
@@ -262,7 +264,7 @@ export class OntologyStack extends SCLStack {
       });
     }
 
-    taskDef.addContainer("OntologyEngineContainer", {
+    const engineContainer = taskDef.addContainer("OntologyEngineContainer", {
       containerName: this.prefixed("ontology-engine"),
       image: containerImage,
       environment: {
@@ -524,6 +526,53 @@ export class OntologyStack extends SCLStack {
         },
       }),
     );
+
+    // Validate via Gold Set — a dedicated Fargate task (kiro-cli + the gold-set
+    // checker) the engine starts per job. Its own, namespace-bound role: the
+    // agent loop never runs with this service's permissions.
+    const goldSetImageUri = this.node.tryGetContext("gold_set_image_uri") as
+      | string
+      | undefined;
+    const goldSet = new GoldSetWorker(this, "GoldSet", {
+      resourcePrefix: this.prefixed("").replace(/-$/, ""),
+      namespaceTagKey: namespaceTagKey(this.node),
+      cluster: this.cluster,
+      vpc,
+      securityGroup: props.network.connectorSecurityGroup,
+      ontologyTable: this.table,
+      sourcesTableName,
+      namespacesTableName,
+      artifactsBucket: props.ontologyArtifactsBucket,
+      bedrockResources: [
+        `arn:aws:bedrock:*::foundation-model/*`,
+        `arn:aws:bedrock:*:${account}:inference-profile/*`,
+      ],
+      embedModelId,
+      removalPolicy:
+        this.envName === "prod"
+          ? cdk.RemovalPolicy.RETAIN
+          : cdk.RemovalPolicy.DESTROY,
+      image: goldSetImageUri
+        ? ecs.ContainerImage.fromRegistry(goldSetImageUri)
+        : undefined,
+      buildArgs: resolvePreferIpv4BuildArgs(
+        this,
+        goldSetImageUri ? "gold_set_image_uri" : undefined,
+      ),
+    });
+    goldSet.grantLaunch(
+      taskDef.taskRole,
+      engineContainer,
+      this.cluster,
+      vpc.selectSubnets({ subnetType: ec2.SubnetType.PRIVATE_WITH_EGRESS })
+        .subnets,
+      props.network.connectorSecurityGroup,
+    );
+    new cdk.CfnOutput(this, "GoldSetKiroApiKeySecretArn", {
+      value: goldSet.kiroApiKeySecret.secretArn,
+      description:
+        "Validate via Gold Set: put the kiro-cli API key in this secret (secretsmanager put-secret-value)",
+    });
 
     // Fargate Service with Cloud Map service discovery
     // Uses ``cloudMapOptions`` (not ``serviceConnectConfiguration``) so the

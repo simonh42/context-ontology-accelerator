@@ -1,0 +1,385 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+// Validate via Gold Set: fix a proposal's ontology until COA answers a gold set
+// of questions correctly (see docs/design/validate-via-gold-set.md).
+$version: "2"
+
+namespace com.amazon.semanticcontext.ontologyinduction
+
+use com.amazon.semanticcontext.common#ClientToken
+use com.amazon.semanticcontext.common#ConflictError
+use com.amazon.semanticcontext.common#NotFoundError
+use com.amazon.semanticcontext.common#PresignedUrl
+use com.amazon.semanticcontext.common#ServiceUnavailableError
+use com.amazon.semanticcontext.common#Uuid
+use com.amazon.semanticcontext.common#ValidationError
+
+/// Get a create-only S3 upload URL for a gold set YAML file. Upload the file with
+/// an HTTP `PUT`, `Content-Type: application/yaml` and `If-None-Match: *`, then
+/// pass `uploadId` to StartGoldSetValidation. A gold set is sent this way rather
+/// than inline because the API refuses request bodies over 8 KB.
+@http(method: "POST", uri: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/upload-url", code: 200)
+operation GetGoldSetUploadUrl {
+    input := {
+        @required
+        @httpLabel
+        namespaceId: Uuid
+
+        @required
+        @httpLabel
+        proposalId: Uuid
+    }
+
+    output := {
+        /// Identifies the upload; pass it to StartGoldSetValidation.
+        @required
+        uploadId: Uuid
+
+        /// Create-only S3 PUT URL for the gold set YAML (at most 1 MB).
+        @required
+        putUrl: PresignedUrl
+    }
+
+    errors: [
+        NotFoundError
+        ValidationError
+    ]
+}
+
+/// Start a Validate via Gold Set job on a pending proposal. A sandboxed agent
+/// edits a copy of the proposal's ontology and R2RML until COA's Tier-2
+/// NL-to-SQL path answers every train question of the gold set correctly; the
+/// job re-checks every candidate itself, on train and holdout questions, and
+/// rejects candidates that leak gold answers. The proposal is not changed:
+/// call ApplyGoldSetResult to save the result as a new proposal revision.
+/// Returns a job handle; poll GetGoldSetValidationJob. Send a `clientToken` to
+/// make a retry safe.
+@http(method: "POST", uri: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate", code: 202)
+operation StartGoldSetValidation {
+    input := {
+        @required
+        @httpLabel
+        namespaceId: Uuid
+
+        @required
+        @httpLabel
+        proposalId: Uuid
+
+        /// The `uploadId` from GetGoldSetUploadUrl, after the PUT succeeded.
+        @required
+        uploadId: Uuid
+
+        /// Most agent sessions to run (default 4).
+        @range(min: 1, max: 10)
+        maxSessions: Integer
+
+        /// Wall-clock budget for the agent in minutes (default 60).
+        @range(min: 5, max: 240)
+        timeoutMinutes: Integer
+
+        /// Optional idempotency token. A retry with the same token and the same
+        /// parameters within 24 hours returns the original job.
+        @idempotencyToken
+        clientToken: ClientToken
+    }
+
+    output := {
+        @required
+        jobId: Uuid
+
+        @required
+        proposalId: Uuid
+
+        @required
+        status: GoldSetJobStatus
+
+        /// Timestamp when the job was created.
+        @required
+        createdAt: String
+    }
+
+    errors: [
+        NotFoundError
+        ConflictError
+        ValidationError
+        ServiceUnavailableError
+    ]
+}
+
+/// Get a Validate via Gold Set job: its progress, and once it finishes, the
+/// verdict per question before and after, and download links for the fixed
+/// ontology, its diff and the report.
+@readonly
+@http(method: "GET", uri: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}", code: 200)
+operation GetGoldSetValidationJob {
+    input := {
+        @required
+        @httpLabel
+        namespaceId: Uuid
+
+        @required
+        @httpLabel
+        proposalId: Uuid
+
+        @required
+        @httpLabel
+        jobId: Uuid
+    }
+
+    output := {
+        @required
+        jobId: Uuid
+
+        @required
+        proposalId: Uuid
+
+        @required
+        status: GoldSetJobStatus
+
+        /// Timestamp when the job was created.
+        @required
+        createdAt: String
+
+        /// Timestamp of the job's last progress update.
+        updatedAt: String
+
+        /// What the job is doing now, in a few words.
+        phase: String
+
+        /// Why the job failed (status `failed`).
+        error: String
+
+        /// Gold set name.
+        goldSetName: String
+
+        /// Train questions (shown to the agent).
+        trainCount: Integer
+
+        /// Holdout questions (never shown to the agent).
+        holdoutCount: Integer
+
+        /// Train questions answered correctly by the input ontology.
+        trainPassedBefore: Integer
+
+        /// Holdout questions answered correctly by the input ontology.
+        holdoutPassedBefore: Integer
+
+        /// Train questions answered correctly by the best accepted candidate so far.
+        trainPassedAfter: Integer
+
+        /// Holdout questions answered correctly by the best accepted candidate so far.
+        holdoutPassedAfter: Integer
+
+        /// One entry per agent session.
+        sessions: GoldSetSessionList
+
+        /// One entry per gold question (present once the job completes).
+        questions: GoldSetQuestionResultList
+
+        /// Triples the fixed ontology adds to the input (ontology and R2RML).
+        triplesAdded: Integer
+
+        /// Triples the fixed ontology removes from the input (ontology and R2RML).
+        triplesRemoved: Integer
+
+        /// True once ApplyGoldSetResult saved the result to the proposal.
+        applied: Boolean
+
+        /// Presigned download links for the job's artifacts (present once completed).
+        downloads: GoldSetDownloads
+
+        /// The scratch-namespace confirmation, once one was started.
+        confirmation: GoldSetConfirmation
+    }
+
+    errors: [
+        NotFoundError
+    ]
+}
+
+/// Save a completed job's fixed ontology and R2RML to its proposal as a new
+/// revision, exactly as a console Save would. The proposal must still be
+/// pending; review it and accept it as usual.
+@http(method: "POST", uri: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/apply", code: 200)
+operation ApplyGoldSetResult {
+    input := {
+        @required
+        @httpLabel
+        namespaceId: Uuid
+
+        @required
+        @httpLabel
+        proposalId: Uuid
+
+        @required
+        @httpLabel
+        jobId: Uuid
+    }
+
+    output := {
+        @required
+        proposalId: Uuid
+
+        @required
+        status: ProposalStatus
+    }
+
+    errors: [
+        NotFoundError
+        ConflictError
+        ValidationError
+    ]
+}
+
+/// Confirm a completed job's fixed ontology on the real path: in a throw-away
+/// namespace the job registers the same data source, induces, replaces the
+/// proposal with the fixed ontology, accepts it and asks every gold question
+/// through the query API (all tiers, guardrails included), then deletes the
+/// namespace. The job acts with the caller's own identity, so it can only do
+/// what the caller can; the caller's token is held for the run only. Poll
+/// GetGoldSetValidationJob for `confirmation`.
+@http(method: "POST", uri: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm", code: 202)
+operation StartGoldSetConfirmation {
+    input := {
+        @required
+        @httpLabel
+        namespaceId: Uuid
+
+        @required
+        @httpLabel
+        proposalId: Uuid
+
+        @required
+        @httpLabel
+        jobId: Uuid
+    }
+
+    output := {
+        @required
+        jobId: Uuid
+
+        @required
+        confirmation: GoldSetConfirmation
+    }
+
+    errors: [
+        NotFoundError
+        ConflictError
+        ValidationError
+        ServiceUnavailableError
+    ]
+}
+
+/// Lifecycle of a gold set job (and of its confirmation).
+enum GoldSetJobStatus {
+    /// Queued; the task has not started.
+    PENDING = "pending"
+
+    /// Running.
+    RUNNING = "running"
+
+    /// Finished. A completed job may still fall short of every train question;
+    /// compare `trainPassedAfter` with `trainCount`.
+    COMPLETED = "completed"
+
+    /// Failed; see `error`.
+    FAILED = "failed"
+}
+
+/// One agent session of a gold set job.
+structure GoldSetSession {
+    /// 1-based session number.
+    @required
+    session: Integer
+
+    /// The harness's own verdict on the candidate after the session.
+    @required
+    summary: String
+
+    /// Train questions the candidate answered correctly.
+    @required
+    trainPassed: Integer
+
+    /// Holdout questions the candidate answered correctly.
+    @required
+    holdoutPassed: Integer
+
+    /// Session duration in seconds.
+    seconds: Integer
+}
+
+/// The sessions of a gold set job.
+list GoldSetSessionList {
+    member: GoldSetSession
+}
+
+/// One gold question's verdict before and after.
+structure GoldSetQuestionResult {
+    /// Question id from the gold set.
+    @required
+    id: String
+
+    /// `train` or `holdout`.
+    @required
+    split: String
+
+    /// The question.
+    @required
+    question: String
+
+    /// Answered correctly by the input ontology.
+    @required
+    passedBefore: Boolean
+
+    /// Answered correctly by the fixed ontology.
+    @required
+    passedAfter: Boolean
+
+    /// Why the fixed ontology's answer passed or failed.
+    reason: String
+
+    /// The SQL the fixed ontology's answer ran.
+    sql: String
+}
+
+/// Per-question verdicts of a gold set job.
+list GoldSetQuestionResultList {
+    member: GoldSetQuestionResult
+}
+
+/// Presigned download links for a gold set job's artifacts (valid for 1 hour).
+structure GoldSetDownloads {
+    /// The fixed ontology Turtle.
+    ontologyUrl: PresignedUrl
+
+    /// The fixed R2RML Turtle.
+    r2rmlUrl: PresignedUrl
+
+    /// Every added and removed triple.
+    diffUrl: PresignedUrl
+
+    /// The full report (Markdown).
+    reportUrl: PresignedUrl
+}
+
+/// A scratch-namespace confirmation of a gold set job.
+structure GoldSetConfirmation {
+    /// Confirmation status.
+    @required
+    status: GoldSetJobStatus
+
+    /// What the confirmation is doing now.
+    phase: String
+
+    /// Train questions the deployment answered correctly.
+    trainPassed: Integer
+
+    /// Holdout questions the deployment answered correctly.
+    holdoutPassed: Integer
+
+    /// Why the confirmation failed.
+    error: String
+
+    /// The scratch namespace (deleted when the confirmation ends).
+    scratchNamespaceId: String
+}

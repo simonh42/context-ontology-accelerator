@@ -35,6 +35,7 @@ from coa_ontology.catalog.routers import (
     graph,
     ontologies,
 )
+from coa_ontology.gold_set_routes import router as gold_set_router
 from coa_ontology.inducer import schemas as inducer_schemas
 
 # ── Inducer ─────────────────────────────────────────────────────────────
@@ -244,6 +245,7 @@ app.include_router(
     tags=["induction-unstructured"],
 )
 app.include_router(proposals_router, prefix="/ontology/proposals", tags=["proposals"])
+app.include_router(gold_set_router, prefix="/ontology/proposals", tags=["gold-set"])
 app.include_router(validate.router, prefix="/validate", tags=["validation"])
 
 

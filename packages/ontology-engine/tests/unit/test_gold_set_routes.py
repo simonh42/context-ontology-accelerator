@@ -1,0 +1,366 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Validate via Gold Set: API routes, job storage/launch, and the proxy's confirm-route headers."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.unit
+
+NS = "3f2b8c1e-4d5a-4b6c-8d7e-9f0a1b2c3d4e"
+PID = "11111111-2222-4333-8444-555555555555"
+UPLOAD = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
+GOLD = (
+    "name: bp\nquestions:\n  - id: q1\n    question: How many?\n  - id: q2\n    question: Mean?\n    split: holdout\n"
+)
+
+
+class FakeJobs:
+    """In-memory stand-in for ``coa_ontology.gold_set_jobs`` storage and launch."""
+
+    client: TestClient
+    proposal: dict[str, Any]
+
+    def __init__(self) -> None:
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.objects: dict[str, str] = {}
+        self.launched: list[tuple] = []
+        self.deleted_tokens: list[str] = []
+        self.launch_error: Exception | None = None
+
+    def create_job(self, ns: str, job_id: str, item: dict[str, Any]) -> None:
+        now = datetime.now(UTC).isoformat()
+        self.rows[job_id] = {**item, "created_at": now, "updated_at": now}
+
+    def update_job(self, ns: str, job_id: str, fields: dict[str, Any]) -> None:
+        self.rows[job_id].update({**fields, "updated_at": datetime.now(UTC).isoformat()})
+
+    def get_job(self, ns: str, job_id: str) -> dict[str, Any] | None:
+        row = self.rows.get(job_id)
+        return dict(row) if row else None
+
+    def object_size(self, key: str) -> int | None:
+        return len(self.objects[key]) if key in self.objects else None
+
+    def get_text(self, key: str) -> str | None:
+        return self.objects.get(key)
+
+    def launch_task(self, *args: Any) -> str:
+        if self.launch_error:
+            raise self.launch_error
+        self.launched.append(args)
+        return "arn:aws:ecs:us-east-1:111122223333:task/c/abc"
+
+    def store_caller_token(self, name: str, token: str) -> str:
+        return f"arn:aws:secretsmanager:us-east-1:111122223333:secret:gold-set/coa-dev/caller-token/{name}"
+
+    def delete_caller_token(self, arn: str) -> None:
+        self.deleted_tokens.append(arn)
+
+
+@pytest.fixture
+def env() -> Any:
+    from coa_ontology import gold_set_jobs, gold_set_routes
+
+    fake = FakeJobs()
+    proposal = {"proposal_id": PID, "status": "pending", "source_type": "STRUCTURED", "r2rml_s3_key": "k"}
+    names = [
+        "create_job",
+        "update_job",
+        "get_job",
+        "object_size",
+        "get_text",
+        "launch_task",
+        "store_caller_token",
+        "delete_caller_token",
+    ]
+    patches = [patch.object(gold_set_jobs, n, getattr(fake, n)) for n in names]
+    patches.append(patch.object(gold_set_routes.dynamo_store, "get_proposal_by_id", return_value=proposal))
+    patches.append(patch.object(gold_set_jobs, "presign_get", side_effect=lambda k, **_: f"https://s3/{k}"))
+    patches.append(patch.object(gold_set_jobs, "presign_upload_put", return_value="https://s3/put"))
+    for p in patches:
+        p.start()
+    app = FastAPI()
+    app.include_router(gold_set_routes.router, prefix="/ontology/proposals")
+    fake.client = TestClient(app)
+    fake.proposal = proposal
+    fake.objects[gold_set_jobs.upload_key(NS, PID, UPLOAD)] = GOLD
+    yield fake
+    for p in patches:
+        p.stop()
+
+
+def _start(env: FakeJobs, **body: Any) -> Any:
+    return env.client.post(
+        f"/ontology/proposals/{PID}/gold-set/validate", params={"namespace": NS}, json={"uploadId": UPLOAD, **body}
+    )
+
+
+def _complete(env: FakeJobs) -> str:
+    job_id = _start(env).json()["jobId"]
+    env.update_job(
+        NS, job_id, {"status": "completed", "questions": [{"id": "q1", "split": "train", "passed_after": True}]}
+    )
+    return job_id
+
+
+class TestGoldSetYaml:
+    def test_counts_train_and_holdout(self) -> None:
+        from coa_ontology.gold_set_routes import check_gold_set_yaml
+
+        assert check_gold_set_yaml(GOLD) == ("bp", 1, 1)
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "- just a list",
+            "name: x\nquestions: []\n",
+            "questions:\n  - {id: a, question: q}\n",
+            "name: x\nquestions:\n  - {id: a, question: q}\n  - {id: a, question: r}\n",
+            "name: x\nquestions:\n  - {id: a, question: q, split: holdout}\n",
+            "name: x\nquestions: [ {id: a, question: q",
+        ],
+        ids=["not-a-mapping", "no-questions", "no-name", "duplicate-id", "no-train", "bad-yaml"],
+    )
+    def test_rejects_malformed_gold_sets(self, text: str) -> None:
+        from coa_ontology.gold_set_routes import check_gold_set_yaml
+        from fastapi import HTTPException
+
+        with pytest.raises(HTTPException) as e:
+            check_gold_set_yaml(text)
+        assert e.value.status_code == 422
+
+
+class TestStart:
+    def test_stores_the_job_and_launches_the_task(self, env: FakeJobs) -> None:
+        resp = _start(env, maxSessions=2, timeoutMinutes=30)
+        assert resp.status_code == 202, resp.text
+        job_id = resp.json()["jobId"]
+        row = env.rows[job_id]
+        assert (row["train_count"], row["holdout_count"], row["max_sessions"], row["timeout_minutes"]) == (1, 1, 2, 30)
+        assert row["task_arn"].startswith("arn:aws:ecs:")
+        assert env.launched == [("validate", NS, PID, job_id)]
+
+    def test_requires_an_uploaded_gold_set(self, env: FakeJobs) -> None:
+        env.objects.clear()
+        assert _start(env).status_code == 400
+        assert not env.launched
+
+    @pytest.mark.parametrize("status", ["accepted", "rejected"])
+    def test_refuses_a_closed_proposal(self, env: FakeJobs, status: str) -> None:
+        env.proposal["status"] = status
+        assert _start(env).status_code == 409
+
+    def test_refuses_a_document_proposal(self, env: FakeJobs) -> None:
+        env.proposal["source_type"] = "UNSTRUCTURED"
+        assert _start(env).status_code == 422
+
+    def test_refuses_a_non_uuid_upload_id(self, env: FakeJobs) -> None:
+        resp = env.client.post(
+            f"/ontology/proposals/{PID}/gold-set/validate", params={"namespace": NS}, json={"uploadId": "../x"}
+        )
+        assert resp.status_code == 400
+
+    def test_a_failed_launch_marks_the_job_failed(self, env: FakeJobs) -> None:
+        env.launch_error = RuntimeError("boom")
+        assert _start(env).status_code == 503
+        (row,) = env.rows.values()
+        assert row["status"] == "failed"
+        assert "boom" not in row["error"]
+
+    def test_an_unconfigured_deployment_is_a_503(self, env: FakeJobs) -> None:
+        from coa_ontology.gold_set_jobs import TaskNotConfigured
+
+        env.launch_error = TaskNotConfigured("Validate via Gold Set is not configured in this deployment")
+        resp = _start(env)
+        assert resp.status_code == 503
+        assert "not configured" in resp.json()["detail"]
+
+
+class TestJobView:
+    def test_completed_job_has_downloads_and_camel_case_fields(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["status"] == "completed"
+        assert body["questions"][0] == {"id": "q1", "split": "train", "passedBefore": False, "passedAfter": True}
+        assert set(body["downloads"]) == {"ontologyUrl", "r2rmlUrl", "diffUrl", "reportUrl"}
+
+    def test_a_job_of_another_proposal_is_not_found(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        env.rows[job_id]["proposal_id"] = "other"
+        resp = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS})
+        assert resp.status_code == 404
+
+
+class TestApply:
+    def test_saves_the_fixed_ontology_through_update_proposal(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _complete(env)
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "ontology")] = "@prefix : <urn:x#> ."
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "r2rml")] = (
+            "@prefix rr: <http://www.w3.org/ns/r2rml#> ."
+        )
+        with patch("coa_ontology.proposals.update_proposal", return_value={"status": "updated"}) as update:
+            resp = env.client.post(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}/apply", params={"namespace": NS})
+        assert resp.status_code == 200, resp.text
+        req = update.call_args.args[0]
+        assert (req.proposal_id, req.ontology_turtle) == (PID, "@prefix : <urn:x#> .")
+        assert env.rows[job_id]["applied"] is True
+
+    def test_refuses_an_unfinished_job(self, env: FakeJobs) -> None:
+        job_id = _start(env).json()["jobId"]
+        resp = env.client.post(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}/apply", params={"namespace": NS})
+        assert resp.status_code == 409
+
+
+class TestConfirm:
+    HEADERS = {
+        "X-Coa-Caller-Token": "caller-id-token-xyz",
+        "X-Coa-Caller-Email": "a@example.com",
+        "X-Coa-Api-Url": "https://api.example.com/prod/",
+    }
+
+    def _confirm(self, env: FakeJobs, job_id: str, headers: dict[str, str] | None = None) -> Any:
+        return env.client.post(
+            f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}/confirm",
+            params={"namespace": NS},
+            headers=self.HEADERS if headers is None else headers,
+        )
+
+    def test_launches_with_the_caller_token_secret_and_api_url(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        assert self._confirm(env, job_id).status_code == 202
+        mode, _, _, jid, extra = env.launched[-1]
+        assert (mode, jid) == ("confirm", job_id)
+        assert extra["GOLD_SET_API_URL"] == "https://api.example.com/prod/"
+        assert extra["GOLD_SET_OWNER_EMAIL"] == "a@example.com"
+        assert "caller-id-token-xyz" not in json.dumps(extra)  # only the secret's ARN travels
+        assert env.rows[job_id]["confirmation"]["status"] == "pending"
+
+    def test_needs_the_proxy_headers(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        assert self._confirm(env, job_id, headers={}).status_code == 400
+        assert not [x for x in env.launched if x[0] == "confirm"]
+
+    def test_one_confirmation_at_a_time(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        self._confirm(env, job_id)
+        assert self._confirm(env, job_id).status_code == 409
+
+    def test_a_stale_confirmation_is_failed_and_can_be_rerun(self, env: FakeJobs) -> None:
+        from coa_ontology.gold_set_routes import CONFIRMATION_STALE_SECONDS
+
+        job_id = _complete(env)
+        self._confirm(env, job_id)
+        old = datetime.now(UTC) - timedelta(seconds=CONFIRMATION_STALE_SECONDS + 60)
+        env.rows[job_id]["updated_at"] = old.isoformat()
+        assert self._confirm(env, job_id).status_code == 202
+
+    def test_a_failed_launch_deletes_the_token(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        env.launch_error = RuntimeError("boom")
+        assert self._confirm(env, job_id).status_code == 503
+        assert len(env.deleted_tokens) == 1
+        assert env.rows[job_id]["confirmation"]["status"] == "failed"
+
+
+class TestLaunchTask:
+    def test_not_configured_without_the_stack_settings(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from coa_ontology import gold_set_jobs
+
+        for name in ("GOLD_SET_CLUSTER_ARN", "GOLD_SET_TASK_DEFINITION_ARN", "GOLD_SET_SUBNETS"):
+            monkeypatch.delenv(name, raising=False)
+        with pytest.raises(gold_set_jobs.TaskNotConfigured):
+            gold_set_jobs.launch_task("validate", NS, PID, "j")
+
+    def test_runs_the_task_privately_with_the_job_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from coa_ontology import gold_set_jobs
+
+        monkeypatch.setenv("GOLD_SET_CLUSTER_ARN", "arn:cluster")
+        monkeypatch.setenv("GOLD_SET_TASK_DEFINITION_ARN", "coa-dev-gold-set")
+        monkeypatch.setenv("GOLD_SET_SUBNETS", "subnet-a,subnet-b")
+        monkeypatch.setenv("GOLD_SET_SECURITY_GROUPS", "sg-1")
+        ecs = MagicMock()
+        ecs.run_task.return_value = {"tasks": [{"taskArn": "arn:task"}], "failures": []}
+        with patch("boto3.client", return_value=ecs):
+            assert gold_set_jobs.launch_task("confirm", NS, PID, "j", {"X": "1"}) == "arn:task"
+        kw = ecs.run_task.call_args.kwargs
+        net = kw["networkConfiguration"]["awsvpcConfiguration"]
+        assert (net["subnets"], net["securityGroups"], net["assignPublicIp"]) == (
+            ["subnet-a", "subnet-b"],
+            ["sg-1"],
+            "DISABLED",
+        )
+        env = {e["name"]: e["value"] for e in kw["overrides"]["containerOverrides"][0]["environment"]}
+        assert env == {
+            "GOLD_SET_MODE": "confirm",
+            "GOLD_SET_NAMESPACE": NS,
+            "GOLD_SET_PROPOSAL_ID": PID,
+            "GOLD_SET_JOB_ID": "j",
+            "X": "1",
+        }
+
+    def test_caller_tokens_are_named_outside_the_platform_secret_prefix(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from coa_ontology import gold_set_jobs
+
+        monkeypatch.setenv("GOLD_SET_CALLER_TOKEN_PREFIX", "gold-set/coa-dev/caller-token/")
+        sm = MagicMock()
+        sm.create_secret.return_value = {"ARN": "arn:s"}
+        with patch("boto3.client", return_value=sm):
+            gold_set_jobs.store_caller_token("j-1", "tok")
+        assert sm.create_secret.call_args.kwargs["Name"] == "gold-set/coa-dev/caller-token/j-1"
+
+
+class TestProxyConfirmHeaders:
+    @pytest.fixture(autouse=True)
+    def _env(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ONTOLOGY_ENGINE_ENDPOINT", "http://ontology-engine.ns:8001")
+        monkeypatch.setenv("ALLOWED_ORIGIN", "https://app.example.com")
+
+    def _forward(self, resource: str, path: str, rc: dict[str, Any]) -> dict[str, str]:
+        from coa_ontology import api_proxy_handler
+
+        response = MagicMock(status=202)
+        response.read.return_value = b"{}"
+        response.__enter__ = MagicMock(return_value=response)
+        response.__exit__ = MagicMock(return_value=False)
+        event = {
+            "httpMethod": "POST",
+            "resource": resource,
+            "path": path,
+            "pathParameters": {"namespaceId": NS, "proposalId": PID, "jobId": "j"},
+            "headers": {"Authorization": "Bearer tok", "X-Coa-Api-Url": "https://evil.example/"},
+            "requestContext": {"authorizer": {"email": "a@example.com"}, **rc},
+            "body": "{}",
+        }
+        with patch("urllib.request.urlopen", return_value=response) as urlopen:
+            api_proxy_handler._forward(event, timeout=5)
+        return {k.lower(): v for k, v in urlopen.call_args.args[0].header_items()}
+
+    def test_confirm_forwards_caller_and_the_api_url_the_caller_used(self) -> None:
+        path = f"/namespaces/{NS}/proposals/{PID}/gold-set/jobs/j/confirm"
+        rc = {"domainName": "abc.execute-api.us-east-1.amazonaws.com", "path": f"/prod{path}"}
+        headers = self._forward(
+            "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm", path, rc
+        )
+        assert headers["x-coa-caller-token"] == "tok"
+        assert headers["x-coa-caller-email"] == "a@example.com"
+        assert headers["x-coa-api-url"] == "https://abc.execute-api.us-east-1.amazonaws.com/prod/"
+
+    def test_other_routes_forward_no_credentials(self) -> None:
+        path = f"/namespaces/{NS}/proposals/{PID}/gold-set/jobs/j/apply"
+        rc = {"domainName": "abc.execute-api.us-east-1.amazonaws.com", "path": f"/prod{path}"}
+        headers = self._forward(
+            "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/apply", path, rc
+        )
+        assert not {k for k in headers if k.startswith("x-coa-")}

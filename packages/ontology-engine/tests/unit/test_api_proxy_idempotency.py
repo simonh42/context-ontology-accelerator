@@ -13,6 +13,7 @@ import io
 import json
 import re
 from collections.abc import Iterator
+from email.message import Message
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 from urllib.error import HTTPError
@@ -97,7 +98,7 @@ def test_start_induction_retry_with_token_forwards_once_and_replays(mod, idem_ta
 
 def test_start_induction_backend_error_releases_token_for_retry(mod, idem_table: None) -> None:
     body = {"dataSourceIds": ["ds-1"], "clientToken": "induce-2"}
-    err = HTTPError("http://x", 409, "Conflict", {}, io.BytesIO(b'{"detail": "job running"}'))
+    err = HTTPError("http://x", 409, "Conflict", Message(), io.BytesIO(b'{"detail": "job running"}'))
     with patch("urllib.request.urlopen", side_effect=[err, _ok(b'{"jobId": "job-2"}')]) as urlopen:
         first = mod.handler(_induce_event(body), None)
         second = mod.handler(_induce_event(body), None)
@@ -147,6 +148,7 @@ _WRAPPED_RESOURCES = [
     "/namespaces/{namespaceId}/induce",
     "/namespaces/{namespaceId}/ontologies/{ontologyId}/ingest-from-s3",
     "/namespaces/{namespaceId}/ontology/foundational/{key}/load",
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate",
     "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints",
     "/namespaces/{namespaceId}/proposals/{proposalId}/validate",
 ]

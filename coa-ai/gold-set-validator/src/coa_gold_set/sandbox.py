@@ -101,11 +101,11 @@ def cached_ingest_embeddings(cache: EmbeddingCache) -> Iterator[None]:
                     out[i] = vec
             return [v for v in out if v is not None]
 
-    bedrock_embeddings.BedrockEmbeddingClient = _Cached
+    bedrock_embeddings.BedrockEmbeddingClient = _Cached  # type: ignore[misc]  # deliberate patch for the run
     try:
         yield
     finally:
-        bedrock_embeddings.BedrockEmbeddingClient = original
+        bedrock_embeddings.BedrockEmbeddingClient = original  # type: ignore[misc]
 
 
 # ── Graph: the Neptune transports, served by an rdflib Dataset ─────────
@@ -165,8 +165,8 @@ def patched_neptune(neptune: LocalNeptune) -> Iterator[None]:
         name: getattr(ndb, name)
         for name in ("_sparql_query", "_sparql_update", "_gsp_post_turtle", "_gsp_get_turtle", "NDB_ENDPOINT")
     }
-    ndb._sparql_query = neptune.query_json
-    ndb._sparql_update = neptune.update
+    ndb._sparql_query = neptune.query_json  # type: ignore[assignment]  # transports patched for the run
+    ndb._sparql_update = neptune.update  # type: ignore[assignment]
     ndb._gsp_post_turtle = neptune.post_turtle
     ndb._gsp_get_turtle = neptune.get_turtle
     ndb.NDB_ENDPOINT = "sandbox://local"
@@ -198,7 +198,7 @@ def patched_registry() -> Iterator[None]:
     from coa_ontology.catalog import ingest
 
     saved = ingest.dynamo_store
-    ingest.dynamo_store = _registry_stub()
+    ingest.dynamo_store = _registry_stub()  # type: ignore[assignment]  # registry stubbed for the run
     try:
         yield
     finally:
@@ -375,7 +375,7 @@ def load_candidate(
         graph_store = NeptuneDBGraphStore(namespace=namespace)
         result = ingest_ontology(
             graph_store=graph_store,
-            vector_store=vectors,
+            vector_store=vectors,  # type: ignore[arg-type]  # duck-typed in-memory store
             content=ontology_turtle,
             namespace=namespace,
             validate=False,

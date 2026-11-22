@@ -2516,4 +2516,42 @@ export const MESSAGES_JA = {
     "この概念には言語タグのない優先ラベルがすでにあります",
   "A preferred label cannot also be added as a variant":
     "優先ラベルと同じものは表記ゆれとして追加できません",
+  // Validate via Gold Set (proposal page).
+  "Validate via Gold Set": "ゴールドセットで検証",
+  "An agent fixes the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.":
+    "エージェントが、COA がゴールドセットの質問に正しく答えるまでオントロジーと R2RML を修正します。適用する前に結果を確認できます。",
+  "An agent edits this proposal's ontology and R2RML until COA answers every train question in the gold set correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.":
+    "エージェントが、COA がゴールドセットのすべての学習用質問に正しく答えるまで、このプロポーザルのオントロジーと R2RML を編集します。ホールドアウトの質問は測定にのみ使います。結果を適用するまでプロポーザルは変更されません。",
+  Start: "開始",
+  "Gold set (YAML)": "ゴールドセット (YAML)",
+  "Questions with their expected answers. See docs/design/validate-via-gold-set.md for the format.":
+    "質問と期待される回答。形式は docs/design/validate-via-gold-set.md を参照してください。",
+  "Choose file": "ファイルを選択",
+  "Drop a YAML file to upload": "YAML ファイルをドロップしてアップロード",
+  "Remove file": "ファイルを削除",
+  "Agent sessions (at most)": "エージェントのセッション数 (上限)",
+  "Enter 1 to 10": "1 から 10 を入力してください",
+  "Time limit (minutes)": "制限時間 (分)",
+  "Enter 5 to 240": "5 から 240 を入力してください",
+  "Confirm in scratch namespace": "スクラッチ名前空間で確認",
+  Applied: "適用済み",
+  "Apply fixed ontology": "修正済みオントロジーを適用",
+  "Train passed": "学習用の合格数",
+  "Holdout passed": "ホールドアウトの合格数",
+  "Triples changed": "変更されたトリプル",
+  Downloads: "ダウンロード",
+  diff: "差分",
+  report: "レポート",
+  "Scratch-namespace confirmation: {status}":
+    "スクラッチ名前空間での確認: {status}",
+  "Train {train} / {trainTotal}, holdout {holdout} / {holdoutTotal}":
+    "学習用 {train} / {trainTotal}、ホールドアウト {holdout} / {holdoutTotal}",
+  "Agent sessions": "エージェントのセッション",
+  Seconds: "秒",
+  Questions: "質問",
+  Split: "区分",
+  Before: "修正前",
+  After: "修正後",
+  Pass: "合格",
+  Fail: "不合格",
 } as const;

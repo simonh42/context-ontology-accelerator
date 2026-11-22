@@ -522,7 +522,9 @@ def _physical_names_from_r2rml(r2rml_content: bytes | str | None) -> tuple[dict[
 
     # "" in a class's set means one of its TriplesMaps has no rr:tableName (rr:sqlQuery).
     class_tables = {cls: next(iter(names)) for cls, names in tables.items() if len(names) == 1 and "" not in names}
-    prop_columns = {prop: next(iter(cols)) for prop, cols in columns.items() if len(cols) == 1 and next(iter(cols))}
+    prop_columns = {
+        prop: next(iter(cols)) for prop, cols in columns.items() if len(cols) == 1 and next(iter(cols)) != ""
+    }
     return class_tables, prop_columns
 
 

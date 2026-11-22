@@ -9,6 +9,12 @@ triple-level diff and a report of train and holdout accuracy before and after.
 
 Design: [`docs/design/validate-via-gold-set.md`](../../docs/design/validate-via-gold-set.md).
 
+In a deployment, the proposal page's **Validate via Gold Set** button runs the same
+harness as a Fargate task (`python -m coa_gold_set.worker`, built from this
+directory's `Dockerfile`); see "In the console" in the design doc, including the
+one-time step of putting a kiro-cli API key in `gold-set/{prefix}-{env}/kiro-api-key`.
+This README covers the CLI.
+
 ## What you need
 
 - The proposal's `ontology.ttl` and `r2rml.ttl` (download them from the proposal page,

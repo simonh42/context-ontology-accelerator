@@ -133,6 +133,52 @@ them, with the real Cedar engine on the seed policies for a platform admin, real
 Bedrock calls and read-only execution on the target database. kiro-cli runs on its
 V2 engine, because the V3 engine drops an allowlisted shell tool.
 
+## In the console
+
+A proposal page has a **Validate via Gold Set** button (structured, editable
+proposals). It takes the gold set YAML, the most agent sessions and a time limit,
+and shows the job's phase, before/after counts per split, each agent session, a
+per-question table, and downloads of the fixed ontology, R2RML, diff and report.
+**Apply fixed ontology** saves the result as the proposal's next revision through
+the same path as **Save changes**. **Confirm in scratch namespace** runs the
+end-to-end confirmation (see the README) as the person who clicked it.
+
+```
+browser ─ PUT YAML (presigned, create-only) ─▶ S3 gold-sets/{ns}/{proposal}/uploads/
+browser ─ API ─▶ ontology-engine ── ecs:RunTask ──▶ gold-set task (arm64 Fargate)
+                  job row (GOLDSET async job)  ◀──── progress, heartbeat
+                                                     artifacts ─▶ S3 gold-sets/.../jobs/{job}/
+```
+
+- **Where it runs.** A dedicated Fargate task (`coa-ai/gold-set-validator/Dockerfile`:
+  the workspace packages, kiro-cli and Java for HermiT), one per job, on the
+  ontology cluster, in private subnets with the connector security group (which
+  source databases already admit). The agent loop never runs inside the engine or
+  with its permissions.
+- **Namespace-bound credentials.** The task role may only assume the gold-set data
+  role with a `coa-gold-set-namespace` session tag, and every AWS call in the task,
+  the checker kiro-cli runs included, goes through that session
+  (`credential_process`, refreshed past role chaining's one-hour cap). The data
+  role reads (and, for the confirmation, re-tags) a source credential secret only
+  when its `<prefix>:namespace` tag lists the session's namespace: the same binding
+  the serve runtime gets from each secret's resource policy, with no identity grant
+  that would bypass it.
+- **Acting as the caller.** Only the confirm route makes the API proxy forward the
+  caller's bearer token, the authorizer-verified email and the API's own base URL.
+  The engine keeps the token in a per-run secret (`gold-set/{prefix}-{env}/caller-token/`,
+  outside the `{prefix}-*` names the serve runtime reads), passes only its ARN to the
+  task, and the task deletes it when it ends. A confirmation is limited by the
+  token's lifetime (an hour for a Cognito ID token).
+- **The kiro-cli key** lives in `gold-set/{prefix}-{env}/kiro-api-key`, which the
+  stack creates holding a placeholder. Put the key in once after deploy:
+  `aws secretsmanager put-secret-value --secret-id gold-set/coa-dev/kiro-api-key --secret-string "$KIRO_API_KEY"`.
+  A job fails with a message naming the secret until then.
+
+Limits of this version: the task executes SQL through COA's direct-JDBC path, so a
+proposal whose sources need Athena (Glue, federated or several sources) fails its
+questions; Lake Formation grants and the per-secret resource policies name the
+serve runtime, not this task. One job at a time per proposal is not enforced.
+
 ## Out of scope for phase 1
 
 - Unstructured (document) proposals.

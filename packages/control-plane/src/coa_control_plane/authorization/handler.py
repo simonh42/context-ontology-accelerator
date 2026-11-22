@@ -655,6 +655,21 @@ _PATH_MAPPING: dict[str, dict[str, tuple[str, str]]] = {
     "/namespaces/{namespaceId}/proposals/{proposalId}/validate/jobs/{jobId}": {
         "GET": ("viewOntology", "OntologyProposal"),
     },
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/upload-url": {
+        "POST": ("manageOntology", "OntologyProposal"),
+    },
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate": {
+        "POST": ("manageOntology", "OntologyProposal"),
+    },
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}": {
+        "GET": ("viewOntology", "OntologyProposal"),
+    },
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/apply": {
+        "POST": ("manageOntology", "OntologyProposal"),
+    },
+    "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm": {
+        "POST": ("manageOntology", "OntologyProposal"),
+    },
     "/namespaces/{namespaceId}/proposals/{proposalId}/infer-constraints": {
         "POST": ("manageOntology", "OntologyProposal"),
     },

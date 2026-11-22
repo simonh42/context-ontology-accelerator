@@ -1,0 +1,327 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Entry point of the gold-set Fargate task (``python -m coa_gold_set.worker``).
+
+The ontology engine's API stores a job and starts this task with
+``GOLD_SET_MODE`` (``validate`` or ``confirm``), ``GOLD_SET_NAMESPACE``,
+``GOLD_SET_PROPOSAL_ID`` and ``GOLD_SET_JOB_ID``. The task reports progress on
+the job row (which also serves as its liveness heartbeat) and writes artifacts
+to the ontology artifacts bucket (see ``coa_ontology.gold_set_jobs``).
+
+- ``validate`` runs the harness on the proposal's ontology with COA's own
+  executor and writes the fixed ontology, its diff and the report.
+- ``confirm`` runs the scratch-namespace confirmation of a completed job as the
+  caller whose token the API stored, then deletes that token.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import re
+import tempfile
+import threading
+import traceback
+from pathlib import Path
+from typing import Any
+
+import boto3
+
+from .gold_set import GoldSet
+from .logs import configure as configure_logs
+
+HEARTBEAT_SECONDS = 240
+_DATASOURCE_RE = re.compile(r'(?:coa:datasourceId|<[^>]*#datasourceId>)\s+"([^"]+)"')
+
+
+class _Heartbeat:
+    """Refreshes the job row's ``updated_at`` so a long session is not swept as dead."""
+
+    def __init__(self, beat) -> None:  # noqa: ANN001
+        """Call ``beat`` every few minutes until stopped."""
+        self._beat = beat
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self) -> _Heartbeat:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.wait(HEARTBEAT_SECONDS):
+            with contextlib.suppress(Exception):  # a missed beat is retried next time
+                self._beat()
+
+
+def _env(name: str) -> str:
+    value = os.environ.get(name, "")
+    if not value:
+        raise RuntimeError(f"{name} is not set")
+    return value
+
+
+def _secret_value(arn: str) -> str:
+    region = os.environ.get("AWS_REGION", "us-east-1")
+    return str(boto3.client("secretsmanager", region_name=region).get_secret_value(SecretId=arn)["SecretString"])
+
+
+def _session_rows(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [
+        {
+            "session": s["session"],
+            "summary": s["summary"],
+            "train_passed": len(s.get("train_passed", [])),
+            "holdout_passed": len(s.get("holdout_passed", [])),
+            "seconds": s.get("seconds"),
+        }
+        for s in sessions
+    ]
+
+
+def _resolve_dialect(target: Any, namespace: str, r2rml: str) -> str:
+    """The SQL dialect COA's executor will run, for the agent prompt (the writer resolves its own)."""
+    import asyncio
+
+    from .executors import build_executor
+
+    sources = sorted(set(_DATASOURCE_RE.findall(r2rml)))
+    source_id = sources[0] if len(sources) == 1 else ""
+    try:
+        return asyncio.run(build_executor(target).resolve_target_dialect(namespace, source_id)) or "athena"
+    except Exception:  # noqa: BLE001 — only the prompt text depends on it
+        traceback.print_exc()
+        return "athena"
+
+
+def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
+    """Fix the proposal's ontology against the job's gold set."""
+    from coa_ontology import dynamo_store
+    from coa_ontology import gold_set_jobs as jobs
+
+    from .executors import PlatformTarget, Target
+    from .harness import Budget, Harness
+
+    job = jobs.get_job(namespace, job_id)
+    if not job:
+        raise RuntimeError(f"job {job_id} not found")
+    update = lambda fields: jobs.update_job(namespace, job_id, fields)  # noqa: E731
+    update({"status": "running", "phase": "loading the proposal and gold set"})
+
+    gold = GoldSet.model_validate(_yaml(jobs.get_text(job["gold_set_key"]) or ""))
+    proposal = dynamo_store.get_proposal_by_id(proposal_id, namespace=namespace)
+    if not proposal:
+        raise RuntimeError("the proposal no longer exists")
+    ontology, r2rml = proposal.get("ontology_turtle") or "", proposal.get("r2rml_turtle") or ""
+    if not ontology or not r2rml:
+        raise RuntimeError("the proposal has no ontology or R2RML")
+
+    key_arn = os.environ.get("KIRO_API_KEY_SECRET_ARN", "")
+    api_key = _secret_value(key_arn).strip() if key_arn else ""
+    if not api_key or api_key.startswith("REPLACE"):
+        raise RuntimeError(
+            f"the kiro-cli API key secret is empty; put the key in {key_arn or 'KIRO_API_KEY_SECRET_ARN'}"
+        )
+    os.environ["KIRO_API_KEY"] = api_key
+
+    def on_progress(p: dict[str, Any]) -> None:
+        fields = {
+            "phase": p["phase"],
+            "train_passed_before": p["train_passed_before"],
+            "holdout_passed_before": p["holdout_passed_before"],
+            "train_passed_after": p["train_passed_after"],
+            "holdout_passed_after": p["holdout_passed_after"],
+            "sessions": _session_rows(p["sessions"]),
+        }
+        update({k: v for k, v in fields.items() if v is not None})
+
+    out = Path(tempfile.mkdtemp(prefix=f"gold-set-{job_id}-"))
+    region = os.environ.get("AWS_REGION", "us-east-1")
+    platform = PlatformTarget(type="platform", namespace=namespace, region=region)
+    dialect = _resolve_dialect(Target(executor=platform), namespace, r2rml)
+    harness = Harness(
+        gold_set=gold,
+        target=Target(dialect=dialect, executor=platform),
+        ontology_turtle=ontology,
+        r2rml_turtle=r2rml,
+        out_dir=out / "run",
+        budget=Budget(
+            max_sessions=int(job.get("max_sessions", 4)), total_seconds=int(job.get("timeout_minutes", 60)) * 60.0
+        ),
+        sql_model_id=os.environ.get("BEDROCK_MODEL_ID") or None,
+        cache_path=out / "embeddings.jsonl",
+        on_progress=on_progress,
+    )
+    with _Heartbeat(lambda: update({"heartbeat": jobs.now()})):
+        result = harness.run()
+
+    run = out / "run"
+    fixed = run / "fixed"
+    diff = (fixed / "ontology.diff").read_text("utf-8") + (fixed / "r2rml.diff").read_text("utf-8")
+    for name, text in (
+        ("ontology", (fixed / "ontology.ttl").read_text("utf-8")),
+        ("r2rml", (fixed / "r2rml.ttl").read_text("utf-8")),
+        ("diff", diff),
+        ("report", (run / "report.md").read_text("utf-8")),
+    ):
+        jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
+
+    before = {r.qid: r for r in result.before.evaluation.results}
+    after = {r.qid: r for r in result.after.evaluation.results}
+    questions = []
+    for q in gold.questions:
+        b, a = before.get(q.id), after.get(q.id)
+        questions.append(
+            {
+                "id": q.id,
+                "split": q.split.value,
+                "question": q.question,
+                "passed_before": bool(b and b.passed),
+                "passed_after": bool(a and a.passed),
+                "reason": (a.reason if a else "")[:500],
+                "sql": (a.sql if a else "")[:4000],
+            }
+        )
+    update(
+        {
+            "status": "completed",
+            "phase": "done",
+            "train_passed_before": len(result.before.train_passed),
+            "holdout_passed_before": len(result.before.holdout_passed),
+            "train_passed_after": len(result.after.train_passed),
+            "holdout_passed_after": len(result.after.holdout_passed),
+            "sessions": _session_rows(result.sessions),
+            "questions": questions,
+            "triples_added": sum(1 for line in diff.splitlines() if line.startswith("+ ")),
+            "triples_removed": sum(1 for line in diff.splitlines() if line.startswith("- ")),
+        }
+    )
+
+
+def _source_jdbc_configuration(namespace: str, r2rml: str) -> dict[str, Any]:
+    """The JDBC configuration of the one source the fixed R2RML maps."""
+    sources = set(_DATASOURCE_RE.findall(r2rml))
+    if len(sources) != 1:
+        raise RuntimeError(f"the confirmation supports one data source; the R2RML maps {len(sources)}")
+    source_id = sources.pop()
+    table = boto3.resource("dynamodb", region_name=os.environ.get("AWS_REGION", "us-east-1")).Table(
+        _env("DATA_SOURCES_TABLE")
+    )
+    item = table.get_item(Key={"PK": f"NS#{namespace}", "SK": f"SRC#{source_id}"}).get("Item")
+    if not item:
+        raise RuntimeError(f"data source {source_id} not found")
+    config = item.get("configuration")
+    config = json.loads(config) if isinstance(config, str) else dict(config or {})
+    if not config.get("engine") or not config.get("credentialSecretArn"):
+        raise RuntimeError("the confirmation supports JDBC sources with a credential secret")
+    return config
+
+
+def run_confirm(namespace: str, proposal_id: str, job_id: str) -> None:
+    """Confirm a completed job's fixed ontology in a scratch namespace, as the caller."""
+    from coa_ontology import gold_set_jobs as jobs
+
+    from .confirm import Confirmation, ConfirmSettings
+
+    secret_arn = _env("GOLD_SET_CALLER_TOKEN_SECRET_ARN")
+    state: dict[str, Any] = {"status": "running", "phase": "starting"}
+
+    def save(**fields: Any) -> None:
+        state.update({k: v for k, v in fields.items() if v is not None})
+        jobs.update_job(namespace, job_id, {"confirmation": dict(state)})
+
+    try:
+        save(status="running", phase="loading the fixed ontology")
+        job = jobs.get_job(namespace, job_id) or {}
+        gold = GoldSet.model_validate(_yaml(jobs.get_text(job["gold_set_key"]) or ""))
+        onto = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "ontology")) or ""
+        r2rml = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "r2rml")) or ""
+        token_dir = Path(tempfile.mkdtemp(prefix="gold-set-token-"))
+        token_file = token_dir / "id-token"
+        token_file.touch(mode=0o600)
+        token_file.write_text(_secret_value(secret_arn), encoding="utf-8")
+        settings = ConfirmSettings(
+            api_url=_env("GOLD_SET_API_URL"),
+            token_file=token_file,
+            owner_email=_env("GOLD_SET_OWNER_EMAIL"),
+            jdbc_configuration=_source_jdbc_configuration(namespace, r2rml),
+            secret_tag_prefix=os.environ.get("RESOURCE_PREFIX", "coa"),
+            region=os.environ.get("AWS_REGION", "us-east-1"),
+        )
+
+        class _Reporting(Confirmation):
+            def _step(self, msg: str) -> None:
+                super()._step(msg)
+                save(phase=msg[:200], scratch_namespace_id=self.result.namespace_id or None)
+
+        with _Heartbeat(lambda: save()):
+            result = _Reporting(settings, gold, onto, r2rml).run()
+        train = {q.id for q in gold.train}
+        holdout = {q.id for q in gold.holdout}
+        passed = set(result.passed)
+        save(
+            status="failed" if result.error else "completed",
+            phase="done",
+            error=result.error[:500] or None,
+            train_passed=len(passed & train),
+            holdout_passed=len(passed & holdout),
+        )
+    finally:
+        try:
+            from coa_ontology.gold_set_jobs import delete_caller_token
+
+            delete_caller_token(secret_arn)
+        except Exception:  # noqa: BLE001 — the secret holds a short-lived token; logged
+            traceback.print_exc()
+
+
+def _yaml(text: str) -> dict[str, Any]:
+    import yaml
+
+    data = yaml.safe_load(text)
+    if not isinstance(data, dict):
+        raise ValueError("the gold set is not a YAML mapping")
+    return data
+
+
+def main() -> int:
+    """Run the mode the API started the task with; record failures on the job."""
+    configure_logs()
+    mode, ns = _env("GOLD_SET_MODE"), _env("GOLD_SET_NAMESPACE")
+    data_role = os.environ.get("GOLD_SET_DATA_ROLE_ARN", "")
+    if data_role:
+        # Before any AWS client exists: every call in this task, the checker's
+        # included, runs as the namespace-tagged data role.
+        from .namespace_credentials import install
+
+        install(data_role, ns, os.environ.get("AWS_REGION", "us-east-1"))
+    from coa_ontology import gold_set_jobs as jobs
+
+    pid, jid = _env("GOLD_SET_PROPOSAL_ID"), _env("GOLD_SET_JOB_ID")
+    try:
+        if mode == "validate":
+            run_validate(ns, pid, jid)
+        elif mode == "confirm":
+            run_confirm(ns, pid, jid)
+        else:
+            raise RuntimeError(f"unknown GOLD_SET_MODE {mode!r}")
+        return 0
+    except Exception as e:  # noqa: BLE001 — recorded on the job for the UI
+        traceback.print_exc()
+        message = f"{type(e).__name__}: {e}"[:500]
+        if mode == "confirm":
+            job = jobs.get_job(ns, jid) or {}
+            conf = dict(job.get("confirmation") or {})
+            conf.update({"status": "failed", "error": message})
+            jobs.update_job(ns, jid, {"confirmation": conf})
+        else:
+            jobs.update_job(ns, jid, {"status": "failed", "error": message})
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

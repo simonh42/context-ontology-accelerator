@@ -301,7 +301,8 @@ describe("OntologyStack", () => {
   });
 
   test("lets the task execution role pull the GuardDuty Fargate agent", () => {
-    expectEveryTaskCanPullGuardDutyAgent(template, 1, "${AWS::Region}");
+    // The engine and the Validate via Gold Set worker.
+    expectEveryTaskCanPullGuardDutyAgent(template, 2, "${AWS::Region}");
   });
 
   test("names every aoss:APIAccessAll role in an AOSS data-access policy", () => {

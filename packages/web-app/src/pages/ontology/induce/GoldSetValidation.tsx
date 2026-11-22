@@ -1,0 +1,486 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+import { useCallback, useEffect, useState } from "react";
+import Alert from "@cloudscape-design/components/alert";
+import Box from "@cloudscape-design/components/box";
+import Button from "@cloudscape-design/components/button";
+import Container from "@cloudscape-design/components/container";
+import FileUpload from "@cloudscape-design/components/file-upload";
+import FormField from "@cloudscape-design/components/form-field";
+import Header from "@cloudscape-design/components/header";
+import Input from "@cloudscape-design/components/input";
+import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
+import Link from "@cloudscape-design/components/link";
+import Modal from "@cloudscape-design/components/modal";
+import SpaceBetween from "@cloudscape-design/components/space-between";
+import StatusIndicator from "@cloudscape-design/components/status-indicator";
+import Table from "@cloudscape-design/components/table";
+import { useApiClient } from "@components/ApiClientProvider";
+import {
+  applyGoldSetResult,
+  getGoldSetValidationJob,
+  startGoldSetConfirmation,
+  startGoldSetValidation,
+  type GoldSetJob,
+  type GoldSetJobStatus,
+} from "../../../services/ontology-engine";
+import { useAppI18n } from "../../../i18n/LocaleProvider";
+
+const POLL_MS = 5000;
+const TERMINAL: GoldSetJobStatus[] = ["completed", "failed"];
+
+/** Remembers the last job per proposal, so a reload keeps showing (and polling) it. */
+export const goldSetJobStorageKey = (proposalId: string) =>
+  `coa.goldSetJob.${proposalId}`;
+
+/** Whether the page should keep polling this job. */
+export function goldSetJobIsActive(job: GoldSetJob | null): boolean {
+  if (!job) return false;
+  if (!TERMINAL.includes(job.status)) return true;
+  const conf = job.confirmation;
+  return !!conf && !TERMINAL.includes(conf.status);
+}
+
+/** "3 → 5 / 5": passed before, after, of total; a dash for a phase not reached. */
+export function passCount(
+  before: number | undefined,
+  after: number | undefined,
+  total: number | undefined,
+): string {
+  const b = before ?? "–";
+  const a = after ?? "–";
+  return `${b} → ${a} / ${total ?? "–"}`;
+}
+
+function statusType(
+  s: GoldSetJobStatus,
+): "pending" | "loading" | "success" | "error" {
+  return s === "pending"
+    ? "pending"
+    : s === "running"
+      ? "loading"
+      : s === "completed"
+        ? "success"
+        : "error";
+}
+
+/**
+ * Validate via Gold Set: the start dialog plus the job's progress and result
+ * (before/after per question, Apply, Confirm in scratch namespace, downloads).
+ */
+export function GoldSetValidation({
+  namespaceId,
+  proposalId,
+  dialogOpen,
+  onDialogDismiss,
+  readOnly,
+  onApplied,
+}: {
+  namespaceId: string;
+  proposalId: string;
+  dialogOpen: boolean;
+  onDialogDismiss: () => void;
+  readOnly: boolean;
+  onApplied: () => void;
+}) {
+  const { t } = useAppI18n();
+  const apiClient = useApiClient();
+  const [files, setFiles] = useState<File[]>([]);
+  const [maxSessions, setMaxSessions] = useState("4");
+  const [timeoutMinutes, setTimeoutMinutes] = useState("60");
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const [job, setJob] = useState<GoldSetJob | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [applying, setApplying] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  const load = useCallback(
+    async (jobId: string) => {
+      try {
+        setJob(
+          await getGoldSetValidationJob(
+            apiClient,
+            namespaceId,
+            proposalId,
+            jobId,
+          ),
+        );
+      } catch {
+        // A job that no longer exists (or a transient error) leaves the last view.
+      }
+    },
+    [apiClient, namespaceId, proposalId],
+  );
+
+  useEffect(() => {
+    const saved = window.localStorage.getItem(goldSetJobStorageKey(proposalId));
+    if (saved) void load(saved);
+  }, [proposalId, load]);
+
+  const active = goldSetJobIsActive(job);
+  const jobId = job?.jobId;
+  useEffect(() => {
+    if (!active || !jobId) return;
+    const timer = window.setInterval(() => void load(jobId), POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [active, jobId, load]);
+
+  async function start() {
+    const file = files[0];
+    if (!file) return;
+    setStarting(true);
+    setStartError(null);
+    try {
+      const created = await startGoldSetValidation(
+        apiClient,
+        namespaceId,
+        proposalId,
+        await file.text(),
+        {
+          maxSessions: Number(maxSessions),
+          timeoutMinutes: Number(timeoutMinutes),
+        },
+      );
+      window.localStorage.setItem(
+        goldSetJobStorageKey(proposalId),
+        created.jobId,
+      );
+      setJob(created);
+      setFiles([]);
+      onDialogDismiss();
+    } catch (e) {
+      setStartError((e as Error).message);
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function apply() {
+    if (!job) return;
+    setApplying(true);
+    setActionError(null);
+    try {
+      await applyGoldSetResult(apiClient, namespaceId, proposalId, job.jobId);
+      await load(job.jobId);
+      onApplied();
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setApplying(false);
+    }
+  }
+
+  async function confirm() {
+    if (!job) return;
+    setConfirming(true);
+    setActionError(null);
+    try {
+      await startGoldSetConfirmation(
+        apiClient,
+        namespaceId,
+        proposalId,
+        job.jobId,
+      );
+      await load(job.jobId);
+    } catch (e) {
+      setActionError((e as Error).message);
+    } finally {
+      setConfirming(false);
+    }
+  }
+
+  const sessions = Number(maxSessions);
+  const minutes = Number(timeoutMinutes);
+  const sessionsInvalid =
+    !Number.isInteger(sessions) || sessions < 1 || sessions > 10;
+  const minutesInvalid =
+    !Number.isInteger(minutes) || minutes < 5 || minutes > 240;
+  const conf = job?.confirmation;
+  const confirmationRunning = !!conf && !TERMINAL.includes(conf.status);
+
+  return (
+    <>
+      <Modal
+        visible={dialogOpen}
+        onDismiss={onDialogDismiss}
+        header={t("Validate via Gold Set")}
+        footer={
+          <Box float="right">
+            <SpaceBetween direction="horizontal" size="xs">
+              <Button variant="link" onClick={onDialogDismiss}>
+                {t("Cancel")}
+              </Button>
+              <Button
+                variant="primary"
+                onClick={start}
+                loading={starting}
+                disabled={!files.length || sessionsInvalid || minutesInvalid}
+              >
+                {t("Start")}
+              </Button>
+            </SpaceBetween>
+          </Box>
+        }
+      >
+        <SpaceBetween size="m">
+          <Box variant="p">
+            {t(
+              "An agent edits this proposal's ontology and R2RML until COA answers every train question in the gold set correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.",
+            )}
+          </Box>
+          <FormField
+            label={t("Gold set (YAML)")}
+            description={t(
+              "Questions with their expected answers. See docs/design/validate-via-gold-set.md for the format.",
+            )}
+          >
+            <FileUpload
+              value={files}
+              onChange={({ detail }) => setFiles(detail.value)}
+              accept=".yaml,.yml"
+              i18nStrings={{
+                uploadButtonText: () => t("Choose file"),
+                dropzoneText: () => t("Drop a YAML file to upload"),
+                removeFileAriaLabel: () => t("Remove file"),
+                errorIconAriaLabel: t("Error"),
+              }}
+            />
+          </FormField>
+          <FormField
+            label={t("Agent sessions (at most)")}
+            errorText={sessionsInvalid ? t("Enter 1 to 10") : undefined}
+          >
+            <Input
+              type="number"
+              value={maxSessions}
+              onChange={({ detail }) => setMaxSessions(detail.value)}
+            />
+          </FormField>
+          <FormField
+            label={t("Time limit (minutes)")}
+            errorText={minutesInvalid ? t("Enter 5 to 240") : undefined}
+          >
+            <Input
+              type="number"
+              value={timeoutMinutes}
+              onChange={({ detail }) => setTimeoutMinutes(detail.value)}
+            />
+          </FormField>
+          {startError && <Alert type="error">{startError}</Alert>}
+        </SpaceBetween>
+      </Modal>
+
+      {job && (
+        <Container
+          header={
+            <Header
+              variant="h2"
+              description={job.goldSetName}
+              actions={
+                job.status === "completed" && (
+                  <SpaceBetween direction="horizontal" size="xs">
+                    <Button
+                      onClick={confirm}
+                      loading={confirming}
+                      disabled={confirmationRunning}
+                    >
+                      {t("Confirm in scratch namespace")}
+                    </Button>
+                    <Button
+                      variant="primary"
+                      onClick={apply}
+                      loading={applying}
+                      disabled={readOnly || !!job.applied}
+                    >
+                      {job.applied ? t("Applied") : t("Apply fixed ontology")}
+                    </Button>
+                  </SpaceBetween>
+                )
+              }
+            >
+              {t("Validate via Gold Set")}
+            </Header>
+          }
+        >
+          <SpaceBetween size="m">
+            <StatusIndicator type={statusType(job.status)}>
+              {job.status === "completed" || job.status === "failed"
+                ? job.status
+                : `${job.status}: ${job.phase ?? ""}`}
+            </StatusIndicator>
+            {job.error && <Alert type="error">{job.error}</Alert>}
+            {actionError && (
+              <Alert
+                type="error"
+                dismissible
+                onDismiss={() => setActionError(null)}
+              >
+                {actionError}
+              </Alert>
+            )}
+            <KeyValuePairs
+              columns={4}
+              items={[
+                {
+                  label: t("Train passed"),
+                  value: passCount(
+                    job.trainPassedBefore,
+                    job.trainPassedAfter,
+                    job.trainCount,
+                  ),
+                },
+                {
+                  label: t("Holdout passed"),
+                  value: passCount(
+                    job.holdoutPassedBefore,
+                    job.holdoutPassedAfter,
+                    job.holdoutCount,
+                  ),
+                },
+                {
+                  label: t("Triples changed"),
+                  value:
+                    job.triplesAdded === undefined
+                      ? "–"
+                      : `+${job.triplesAdded} / −${job.triplesRemoved ?? 0}`,
+                },
+                {
+                  label: t("Downloads"),
+                  value: job.downloads ? (
+                    <SpaceBetween direction="horizontal" size="xs">
+                      <Link href={job.downloads.ontologyUrl} external>
+                        ontology.ttl
+                      </Link>
+                      <Link href={job.downloads.r2rmlUrl} external>
+                        r2rml.ttl
+                      </Link>
+                      <Link href={job.downloads.diffUrl} external>
+                        {t("diff")}
+                      </Link>
+                      <Link href={job.downloads.reportUrl} external>
+                        {t("report")}
+                      </Link>
+                    </SpaceBetween>
+                  ) : (
+                    "–"
+                  ),
+                },
+              ]}
+            />
+            {conf && (
+              <Alert
+                type={
+                  conf.status === "completed"
+                    ? "success"
+                    : conf.status === "failed"
+                      ? "error"
+                      : "info"
+                }
+                header={t("Scratch-namespace confirmation: {status}", {
+                  status: conf.status,
+                })}
+              >
+                {conf.error ??
+                  (conf.status === "completed"
+                    ? t(
+                        "Train {train} / {trainTotal}, holdout {holdout} / {holdoutTotal}",
+                        {
+                          train: conf.trainPassed ?? 0,
+                          trainTotal: job.trainCount ?? 0,
+                          holdout: conf.holdoutPassed ?? 0,
+                          holdoutTotal: job.holdoutCount ?? 0,
+                        },
+                      )
+                    : conf.phase)}
+              </Alert>
+            )}
+            {!!job.sessions?.length && (
+              <Table
+                variant="embedded"
+                header={<Header variant="h3">{t("Agent sessions")}</Header>}
+                items={job.sessions}
+                columnDefinitions={[
+                  {
+                    id: "session",
+                    header: "#",
+                    cell: (s) => s.session ?? "",
+                  },
+                  {
+                    id: "train",
+                    header: t("Train passed"),
+                    cell: (s) => s.trainPassed ?? "–",
+                  },
+                  {
+                    id: "holdout",
+                    header: t("Holdout passed"),
+                    cell: (s) => s.holdoutPassed ?? "–",
+                  },
+                  {
+                    id: "seconds",
+                    header: t("Seconds"),
+                    cell: (s) => s.seconds ?? "–",
+                  },
+                  {
+                    id: "summary",
+                    header: t("Summary"),
+                    cell: (s) => s.summary,
+                  },
+                ]}
+              />
+            )}
+            {!!job.questions?.length && (
+              <Table
+                variant="embedded"
+                header={<Header variant="h3">{t("Questions")}</Header>}
+                items={job.questions}
+                wrapLines
+                columnDefinitions={[
+                  { id: "id", header: "ID", cell: (q) => q.id },
+                  {
+                    id: "split",
+                    header: t("Split"),
+                    cell: (q) => q.split,
+                  },
+                  {
+                    id: "question",
+                    header: t("Question"),
+                    cell: (q) => q.question ?? "",
+                  },
+                  {
+                    id: "before",
+                    header: t("Before"),
+                    cell: (q) => (
+                      <StatusIndicator
+                        type={q.passedBefore ? "success" : "error"}
+                      >
+                        {q.passedBefore ? t("Pass") : t("Fail")}
+                      </StatusIndicator>
+                    ),
+                  },
+                  {
+                    id: "after",
+                    header: t("After"),
+                    cell: (q) => (
+                      <StatusIndicator
+                        type={q.passedAfter ? "success" : "error"}
+                      >
+                        {q.passedAfter ? t("Pass") : t("Fail")}
+                      </StatusIndicator>
+                    ),
+                  },
+                  {
+                    id: "reason",
+                    header: t("Reason"),
+                    cell: (q) => q.reason ?? "",
+                  },
+                ]}
+              />
+            )}
+          </SpaceBetween>
+        </Container>
+      )}
+    </>
+  );
+}

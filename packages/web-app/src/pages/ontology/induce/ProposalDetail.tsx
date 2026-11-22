@@ -62,6 +62,7 @@ import {
   type ConceptMatch,
 } from "./grounding";
 import { ConstraintPanel } from "./ConstraintPanel";
+import { GoldSetValidation } from "./GoldSetValidation";
 import { TurtleHighlight } from "@components/TurtleHighlight";
 import { parseTurtleEntities, type TurtleEntity } from "./turtle";
 import { ProposalEntitiesPanel } from "./ProposalEntitiesPanel";
@@ -573,6 +574,7 @@ export function ProposalDetailPage() {
   const [cancelling, setCancelling] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [validating, setValidating] = useState(false);
+  const [goldSetOpen, setGoldSetOpen] = useState(false);
   const [validation, setValidation] = useState<ProposalValidationJob | null>(
     null,
   );
@@ -1232,6 +1234,19 @@ export function ProposalDetailPage() {
                 </ButtonWithHint>
                 <ButtonWithHint
                   hint={t(
+                    "An agent fixes the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
+                  )}
+                  onClick={() => setGoldSetOpen(true)}
+                  disabled={
+                    isReadOnly ||
+                    !hasComputedOntology ||
+                    proposal.source_type === "UNSTRUCTURED"
+                  }
+                >
+                  {t("Validate via Gold Set")}
+                </ButtonWithHint>
+                <ButtonWithHint
+                  hint={t(
                     "Merges this draft into the namespace's live ontology (graph, search index, storage). Runs in the background; can't be undone here.",
                   )}
                   variant="primary"
@@ -1338,6 +1353,16 @@ export function ProposalDetailPage() {
             </Alert>
           )}
 
+          {namespaceId && proposalId && (
+            <GoldSetValidation
+              namespaceId={namespaceId}
+              proposalId={proposalId}
+              dialogOpen={goldSetOpen}
+              onDialogDismiss={() => setGoldSetOpen(false)}
+              readOnly={isReadOnly}
+              onApplied={refresh}
+            />
+          )}
           {validation && (
             <ValidationResults
               job={validation}

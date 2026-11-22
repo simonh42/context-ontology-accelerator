@@ -957,3 +957,134 @@ export async function uploadOntologyFile(
     { s3_key: s3Key, title, format, ontology_type: "user_uploaded" },
   );
 }
+
+// ── Validate via Gold Set ───────────────────────────────────────────────
+// A job runs in the dedicated gold-set task: kiro-cli edits the proposal's
+// ontology and R2RML until COA answers the gold set's train questions (holdout
+// questions only measure). See docs/design/validate-via-gold-set.md.
+
+export type GoldSetJobStatus = "pending" | "running" | "completed" | "failed";
+
+export interface GoldSetSession {
+  session?: number;
+  summary: string;
+  trainPassed?: number;
+  holdoutPassed?: number;
+  seconds?: number;
+}
+
+export interface GoldSetQuestionResult {
+  id: string;
+  split: "train" | "holdout";
+  question?: string;
+  passedBefore: boolean;
+  passedAfter: boolean;
+  reason?: string;
+  sql?: string;
+}
+
+export interface GoldSetConfirmation {
+  status: GoldSetJobStatus;
+  phase?: string;
+  trainPassed?: number;
+  holdoutPassed?: number;
+  error?: string;
+  scratchNamespaceId?: string;
+}
+
+export interface GoldSetJob {
+  jobId: string;
+  proposalId: string;
+  status: GoldSetJobStatus;
+  createdAt: string;
+  updatedAt?: string;
+  phase?: string;
+  error?: string;
+  goldSetName?: string;
+  trainCount?: number;
+  holdoutCount?: number;
+  trainPassedBefore?: number;
+  holdoutPassedBefore?: number;
+  trainPassedAfter?: number;
+  holdoutPassedAfter?: number;
+  sessions?: GoldSetSession[];
+  questions?: GoldSetQuestionResult[];
+  triplesAdded?: number;
+  triplesRemoved?: number;
+  applied?: boolean;
+  downloads?: {
+    ontologyUrl: string;
+    r2rmlUrl: string;
+    diffUrl: string;
+    reportUrl: string;
+  };
+  confirmation?: GoldSetConfirmation;
+}
+
+const goldSetBase = (namespace: string, proposalId: string) =>
+  `/namespaces/${encodeURIComponent(namespace)}/proposals/${encodeURIComponent(proposalId)}/gold-set`;
+
+/**
+ * Upload a gold set YAML and start a validation job. The YAML goes straight to
+ * S3 through a create-only presigned PUT (the API's WAF refuses large bodies).
+ */
+export async function startGoldSetValidation(
+  apiClient: ApiClient,
+  namespace: string,
+  proposalId: string,
+  goldSetYaml: string,
+  opts: { maxSessions: number; timeoutMinutes: number },
+): Promise<GoldSetJob> {
+  const base = goldSetBase(namespace, proposalId);
+  const { uploadId, putUrl } = await apiClient.post<{
+    uploadId: string;
+    putUrl: string;
+  }>(`${base}/upload-url`, {});
+  await putToPresignedUrl(putUrl, goldSetYaml, "application/yaml");
+  return apiClient.post<GoldSetJob>(`${base}/validate`, {
+    uploadId,
+    maxSessions: opts.maxSessions,
+    timeoutMinutes: opts.timeoutMinutes,
+    clientToken: uploadId,
+  });
+}
+
+export async function getGoldSetValidationJob(
+  apiClient: ApiClient,
+  namespace: string,
+  proposalId: string,
+  jobId: string,
+): Promise<GoldSetJob> {
+  return apiClient.get<GoldSetJob>(
+    `${goldSetBase(namespace, proposalId)}/jobs/${encodeURIComponent(jobId)}`,
+  );
+}
+
+/** Save the job's fixed ontology and R2RML as the proposal's new revision. */
+export async function applyGoldSetResult(
+  apiClient: ApiClient,
+  namespace: string,
+  proposalId: string,
+  jobId: string,
+): Promise<{ proposalId: string; status: string }> {
+  return apiClient.post<{ proposalId: string; status: string }>(
+    `${goldSetBase(namespace, proposalId)}/jobs/${encodeURIComponent(jobId)}/apply`,
+    {},
+  );
+}
+
+/**
+ * Confirm the fixed ontology end to end in a scratch namespace (created,
+ * scanned, accepted and asked the gold set as you, then deleted).
+ */
+export async function startGoldSetConfirmation(
+  apiClient: ApiClient,
+  namespace: string,
+  proposalId: string,
+  jobId: string,
+): Promise<{ jobId: string; confirmation: GoldSetConfirmation }> {
+  return apiClient.post<{ jobId: string; confirmation: GoldSetConfirmation }>(
+    `${goldSetBase(namespace, proposalId)}/jobs/${encodeURIComponent(jobId)}/confirm`,
+    {},
+  );
+}

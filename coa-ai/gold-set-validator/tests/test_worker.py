@@ -1,0 +1,109 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""The gold-set Fargate worker: namespace-bound credentials and dialect resolution."""
+
+from __future__ import annotations
+
+import configparser
+import json
+import shlex
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+from coa_gold_set import namespace_credentials, worker
+
+pytestmark = pytest.mark.unit
+
+NS = "553ad8eb-38fc-4351-8432-27dcfbd7f509"
+ROLE = "arn:aws:iam::111122223333:role/gold-set-data"
+
+
+@pytest.fixture
+def clean_aws_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("AWS_CONFIG_FILE", "AWS_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_install_points_every_child_at_the_credential_process(clean_aws_env: None, monkeypatch) -> None:
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIA_SHOULD_BE_DROPPED")
+    config = namespace_credentials.install(ROLE, NS, "us-east-1")
+    import os
+
+    assert os.environ["AWS_CONFIG_FILE"] == str(config)
+    assert os.environ["AWS_PROFILE"] == namespace_credentials.PROFILE
+    assert "AWS_ACCESS_KEY_ID" not in os.environ
+    parser = configparser.ConfigParser()
+    parser.read(config)
+    argv = shlex.split(parser[f"profile {namespace_credentials.PROFILE}"]["credential_process"])
+    assert argv[1:] == ["-m", "coa_gold_set.namespace_credentials", ROLE, NS, "us-east-1"]
+    assert oct(Path(config).stat().st_mode & 0o777) == "0o600"
+
+
+def test_credentials_assume_the_data_role_with_the_namespace_session_tag() -> None:
+    frozen = MagicMock(access_key="a", secret_key="s", token="t")
+    base = MagicMock()
+    base.get_frozen_credentials.return_value = frozen
+    sts = MagicMock()
+    sts.assume_role.return_value = {
+        "Credentials": {
+            "AccessKeyId": "AK",
+            "SecretAccessKey": "SK",
+            "SessionToken": "ST",
+            "Expiration": datetime(2030, 1, 1, tzinfo=UTC),
+        }
+    }
+    with (
+        patch("botocore.credentials.ContainerProvider.load", return_value=base),
+        patch("boto3.client", return_value=sts) as client,
+    ):
+        out = namespace_credentials.credentials(ROLE, NS, "us-east-1")
+    assert client.call_args.kwargs["aws_session_token"] == "t"
+    kw = sts.assume_role.call_args.kwargs
+    assert kw["RoleArn"] == ROLE
+    assert kw["Tags"] == [{"Key": namespace_credentials.SESSION_TAG, "Value": NS}]
+    assert out == {
+        "Version": 1,
+        "AccessKeyId": "AK",
+        "SecretAccessKey": "SK",
+        "SessionToken": "ST",
+        "Expiration": "2030-01-01T00:00:00+00:00",
+    }
+
+
+def test_the_credential_process_ignores_its_own_profile(monkeypatch, capsys) -> None:
+    monkeypatch.setenv("AWS_PROFILE", namespace_credentials.PROFILE)
+    monkeypatch.setenv("AWS_CONFIG_FILE", "/nonexistent")
+    seen: dict[str, str | None] = {}
+
+    def fake(role: str, ns: str, region: str) -> dict:
+        import os
+
+        seen.update(profile=os.environ.get("AWS_PROFILE"), config=os.environ.get("AWS_CONFIG_FILE"))
+        return {"Version": 1}
+
+    with patch.object(namespace_credentials, "credentials", fake):
+        assert namespace_credentials.main([ROLE, NS, "us-east-1"]) == 0
+    assert seen == {"profile": None, "config": None}
+    assert json.loads(capsys.readouterr().out) == {"Version": 1}
+
+
+def test_resolve_dialect_asks_the_executor_for_the_one_mapped_source() -> None:
+    r2rml = '<#TM> <urn:coa#datasourceId> "src-1" .'
+    executor = MagicMock()
+
+    async def resolve(namespace: str, source_id: str) -> str:
+        executor.args = (namespace, source_id)
+        return "postgres"
+
+    executor.resolve_target_dialect = resolve
+    with patch("coa_gold_set.executors.build_executor", return_value=executor):
+        assert worker._resolve_dialect(MagicMock(), NS, r2rml) == "postgres"
+    assert executor.args == (NS, "src-1")
+
+
+def test_resolve_dialect_falls_back_to_athena_on_error() -> None:
+    with patch("coa_gold_set.executors.build_executor", side_effect=RuntimeError("no table")):
+        assert worker._resolve_dialect(MagicMock(), NS, "") == "athena"

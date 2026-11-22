@@ -199,6 +199,7 @@ describe("PREFER_IPV4 build arg on the image assets", () => {
     ["Serve", "packages/context-manager/Dockerfile", value],
     ["Mcp", "packages/context-manager/Dockerfile", value],
     ["Ontology", "packages/ontology-engine/Dockerfile", value],
+    ["Ontology", "coa-ai/gold-set-validator/Dockerfile", value],
     ["Sources", "packages/sources/database/enrichment/Dockerfile", value],
     ["Sources", "packages/sources/documents/kg-build/Dockerfile", value],
   ];

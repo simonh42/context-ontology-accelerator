@@ -1,0 +1,166 @@
+// Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+// SPDX-License-Identifier: Apache-2.0
+
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { GoldSetJob } from "../../../services/ontology-engine";
+import {
+  GoldSetValidation,
+  goldSetJobIsActive,
+  goldSetJobStorageKey,
+  passCount,
+} from "./GoldSetValidation";
+
+const api = {
+  getGoldSetValidationJob: vi.fn(),
+  applyGoldSetResult: vi.fn(),
+  startGoldSetConfirmation: vi.fn(),
+  startGoldSetValidation: vi.fn(),
+};
+vi.mock("../../../services/ontology-engine", () => ({
+  getGoldSetValidationJob: (...a: unknown[]) =>
+    api.getGoldSetValidationJob(...a),
+  applyGoldSetResult: (...a: unknown[]) => api.applyGoldSetResult(...a),
+  startGoldSetConfirmation: (...a: unknown[]) =>
+    api.startGoldSetConfirmation(...a),
+  startGoldSetValidation: (...a: unknown[]) => api.startGoldSetValidation(...a),
+}));
+vi.mock("@components/ApiClientProvider", () => ({ useApiClient: () => ({}) }));
+
+const COMPLETED: GoldSetJob = {
+  jobId: "job-1",
+  proposalId: "p-1",
+  status: "completed",
+  createdAt: "2026-11-20T00:00:00Z",
+  goldSetName: "nhanes-bp",
+  trainCount: 5,
+  holdoutCount: 2,
+  trainPassedBefore: 3,
+  trainPassedAfter: 5,
+  holdoutPassedBefore: 0,
+  holdoutPassedAfter: 1,
+  triplesAdded: 12,
+  triplesRemoved: 2,
+  questions: [
+    {
+      id: "q3",
+      split: "train",
+      question: "Mean systolic by sex?",
+      passedBefore: false,
+      passedAfter: true,
+    },
+  ],
+  downloads: {
+    ontologyUrl: "https://s3/o",
+    r2rmlUrl: "https://s3/r",
+    diffUrl: "https://s3/d",
+    reportUrl: "https://s3/m",
+  },
+};
+
+function renderPanel(readOnly = false, onApplied = () => {}) {
+  return render(
+    <GoldSetValidation
+      namespaceId="ns-1"
+      proposalId="p-1"
+      dialogOpen={false}
+      onDialogDismiss={() => {}}
+      readOnly={readOnly}
+      onApplied={onApplied}
+    />,
+  );
+}
+
+afterEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+});
+
+describe("goldSetJobIsActive", () => {
+  it("polls a running job and a running confirmation only", () => {
+    expect(goldSetJobIsActive(null)).toBe(false);
+    expect(goldSetJobIsActive({ ...COMPLETED, status: "running" })).toBe(true);
+    expect(goldSetJobIsActive(COMPLETED)).toBe(false);
+    expect(
+      goldSetJobIsActive({
+        ...COMPLETED,
+        confirmation: { status: "running" },
+      }),
+    ).toBe(true);
+    expect(
+      goldSetJobIsActive({
+        ...COMPLETED,
+        confirmation: { status: "failed" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("passCount", () => {
+  it("shows before, after and total, with a dash for a phase not reached", () => {
+    expect(passCount(3, 5, 5)).toBe("3 → 5 / 5");
+    expect(passCount(3, undefined, 5)).toBe("3 → – / 5");
+  });
+});
+
+describe("GoldSetValidation", () => {
+  it("shows nothing without a job", () => {
+    renderPanel();
+    expect(screen.queryByText("Apply fixed ontology")).toBeNull();
+  });
+
+  it("reloads the remembered job and shows its result", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    renderPanel();
+    expect(await screen.findByText("3 → 5 / 5")).toBeTruthy();
+    expect(screen.getByText("Mean systolic by sex?")).toBeTruthy();
+    expect(screen.getByText("+12 / −2")).toBeTruthy();
+    expect(api.getGoldSetValidationJob.mock.calls[0].slice(1)).toEqual([
+      "ns-1",
+      "p-1",
+      "job-1",
+    ]);
+  });
+
+  it("applies the result and refreshes the proposal", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    api.applyGoldSetResult.mockResolvedValue({ status: "updated" });
+    const onApplied = vi.fn();
+    renderPanel(false, onApplied);
+    fireEvent.click(
+      (await screen.findByText("Apply fixed ontology")).closest("button")!,
+    );
+    await waitFor(() => expect(onApplied).toHaveBeenCalled());
+    expect(api.applyGoldSetResult.mock.calls[0].slice(1)).toEqual([
+      "ns-1",
+      "p-1",
+      "job-1",
+    ]);
+  });
+
+  it("cannot apply to a read-only proposal or twice", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    renderPanel(true);
+    expect(
+      (await screen.findByText("Apply fixed ontology")).closest("button"),
+    ).toBeDisabled();
+  });
+
+  it("starts a confirmation", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    api.startGoldSetConfirmation.mockResolvedValue({});
+    renderPanel();
+    fireEvent.click(
+      (await screen.findByText("Confirm in scratch namespace")).closest(
+        "button",
+      )!,
+    );
+    await waitFor(() =>
+      expect(api.startGoldSetConfirmation).toHaveBeenCalledTimes(1),
+    );
+  });
+});

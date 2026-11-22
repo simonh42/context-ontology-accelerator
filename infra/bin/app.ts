@@ -362,6 +362,11 @@ async function deploy(): Promise<void> {
       "/namespaces/{namespaceId}/proposals/{proposalId}/upload-url": `/${prefix}/ontology-engine/api-fn-arn`,
       "/namespaces/{namespaceId}/proposals/update": `/${prefix}/ontology-engine/api-fn-arn`,
       "/namespaces/{namespaceId}/proposals/reject": `/${prefix}/ontology-engine/api-fn-arn`,
+      "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/upload-url": `/${prefix}/ontology-engine/api-fn-arn`,
+      "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate": `/${prefix}/ontology-engine/api-fn-arn`,
+      "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}": `/${prefix}/ontology-engine/api-fn-arn`,
+      "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/apply": `/${prefix}/ontology-engine/api-fn-arn`,
+      "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm": `/${prefix}/ontology-engine/api-fn-arn`,
       // ── Ontology engine — graph, ontologies, embeddings, validation ─
       "/namespaces/{namespaceId}/ontology/foundational": `/${prefix}/ontology-engine/api-fn-arn`,
       "/namespaces/{namespaceId}/ontology/foundational/{key}/load": `/${prefix}/ontology-engine/api-fn-arn`,

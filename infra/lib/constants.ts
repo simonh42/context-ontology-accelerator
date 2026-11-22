@@ -137,6 +137,9 @@ export const EXPENSIVE_API_OPERATIONS: ReadonlyArray<{
     method: "POST",
     path: "/namespaces/{namespaceId}/proposals/{proposalId}/validate",
   },
+  // Validate via Gold Set — launches an agent task; confirmation launches another.
+  { method: "POST", path: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/validate" },
+  { method: "POST", path: "/namespaces/{namespaceId}/proposals/{proposalId}/gold-set/jobs/{jobId}/confirm" },
   // Constraint compilation — heavy synchronous compute.
   {
     method: "POST",
