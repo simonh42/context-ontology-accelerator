@@ -1,0 +1,338 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Validate via Gold Set: the harness around the agent.
+
+1. Lays out a throw-away workspace (the proposal's ``ontology.ttl`` and
+   ``r2rml.ttl``, the train questions with answers, ``TASK.md`` and a
+   workspace-local agent) and, outside it, a harness directory the agent cannot
+   write (train questions, target database, baseline findings, embedding cache).
+2. Checks the input on every question, train and holdout: the "before" result.
+3. Runs kiro-cli. After each session the harness does NOT trust the agent's
+   report: it re-checks the candidate itself on every question, rejects it if it
+   does not parse, adds validation errors, or leaks gold answers or questions, and
+   resumes the same session with its own report (train questions only) until every
+   train question passes or the budget runs out.
+4. Writes the best accepted candidate (the fixed ontology), a triple-level diff,
+   and a report with train and holdout accuracy before and after.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from coa_common.constants import VOCAB_URI
+
+from . import kiro
+from .checker import HARNESS_ENV, render
+from .diff import diff_turtle, find_leaks
+from .evaluator import Evaluation, Evaluator, tier1_findings
+from .executors import Target
+from .gold_set import GoldSet
+from .prompts import AGENT_RULES, FEEDBACK, STALL_NUDGE, TASK
+from .sandbox import EmbeddingCache
+
+MIN_SESSION_SECS = 120.0
+
+
+@dataclass
+class Budget:
+    """How long the agent may work."""
+
+    max_sessions: int = 4
+    total_seconds: float = 3600.0
+    idle_seconds: float = 600.0
+    max_stall_resumes: int = 2
+
+
+@dataclass
+class Verdict:
+    """The harness's own judgement of one candidate."""
+
+    evaluation: Evaluation
+    train_passed: list[str]
+    holdout_passed: list[str]
+    new_findings: list[str]
+    leaks: list[str]
+
+    @property
+    def clean(self) -> bool:
+        """Parses, adds no validation errors, leaks nothing."""
+        return not self.evaluation.parse_error and not self.new_findings and not self.leaks
+
+    def summary(self, n_train: int) -> str:
+        """One line for the agent."""
+        if self.evaluation.parse_error:
+            return f"rejected: {self.evaluation.parse_error}"
+        parts = [f"{len(self.train_passed)}/{n_train} questions pass"]
+        if self.new_findings:
+            parts.append(f"{len(self.new_findings)} new validation error(s) — rejected")
+        if self.leaks:
+            parts.append(f"{len(self.leaks)} answer/question leak(s) — rejected")
+        return "; ".join(parts)
+
+
+@dataclass
+class RunResult:
+    """What the run produced."""
+
+    out_dir: Path
+    n_train: int
+    before: Verdict
+    after: Verdict
+    sessions: list[dict[str, Any]] = field(default_factory=list)
+
+    @property
+    def succeeded(self) -> bool:
+        """Every train question passes with an accepted candidate."""
+        return self.after.clean and len(self.after.train_passed) == self.n_train
+
+
+class Harness:
+    """Runs one Validate via Gold Set job."""
+
+    def __init__(
+        self,
+        *,
+        gold_set: GoldSet,
+        target: Target,
+        ontology_turtle: str,
+        r2rml_turtle: str,
+        out_dir: Path,
+        budget: Budget | None = None,
+        sql_model_id: str | None = None,
+        kiro_model: str | None = None,
+        cache_path: Path | None = None,
+    ) -> None:
+        """Bind the run's inputs; nothing is written until :meth:`run`."""
+        self.gold = gold_set
+        self.target = target
+        self.original = (ontology_turtle, r2rml_turtle)
+        self.out = out_dir
+        self.budget = budget or Budget()
+        self.sql_model_id = sql_model_id
+        self.kiro_model = kiro_model
+        self.workspace = out_dir / "workspace"
+        self.harness_dir = out_dir / "harness"
+        self.cache = EmbeddingCache(cache_path or (self.harness_dir / "embeddings.jsonl"))
+        self.evaluator = Evaluator(target, self.cache, model_id=sql_model_id)
+        self.baseline_keys: set[str] = set()
+
+    # ── Layout ──────────────────────────────────────────────────────────
+
+    def prepare(self) -> None:
+        """Lay out the workspace and the harness directory."""
+        for d in (self.workspace, self.harness_dir / "original"):
+            d.mkdir(parents=True, exist_ok=True)
+        onto, r2rml = self.original
+        for name, text in (("ontology.ttl", onto), ("r2rml.ttl", r2rml)):
+            (self.workspace / name).write_text(text, encoding="utf-8")
+            (self.harness_dir / "original" / name).write_text(text, encoding="utf-8")
+        train = [q.model_dump(mode="json") for q in self.gold.train]
+        (self.harness_dir / "train.json").write_text(json.dumps(train, indent=2), encoding="utf-8")
+        (self.harness_dir / "config.json").write_text(
+            json.dumps({"target": self.target.model_dump(mode="json"), "model_id": self.sql_model_id}, indent=2),
+            encoding="utf-8",
+        )
+        self.baseline_keys = {f.key for f in tier1_findings(onto)}
+        (self.harness_dir / "baseline_findings.json").write_text(json.dumps(sorted(self.baseline_keys)), "utf-8")
+        agent_view = [q.for_agent() for q in self.gold.train]
+        (self.workspace / "gold_set.json").write_text(json.dumps(agent_view, indent=2), encoding="utf-8")
+
+    # ── Verification ────────────────────────────────────────────────────
+
+    def verify(self, ontology_turtle: str, r2rml_turtle: str) -> Verdict:
+        """Check a candidate on every question, as the harness (not the agent) sees it."""
+        ev = self.evaluator.evaluate(ontology_turtle, r2rml_turtle, self.gold.questions)
+        if ev.parse_error:
+            return Verdict(ev, [], [], [], [])
+        holdout_ids = {q.id for q in self.gold.holdout}
+        passed = set(ev.passed)
+        new = [f.key for f in ev.findings if f.key not in self.baseline_keys]
+        onto, r2rml = self.original
+        added = diff_turtle(onto, ontology_turtle).added_literals + diff_turtle(r2rml, r2rml_turtle).added_literals
+        leaks = [f"{lk.qid}:{lk.kind}:{lk.value}" for lk in find_leaks(added, self.gold.questions)]
+        return Verdict(
+            ev,
+            train_passed=sorted(passed - holdout_ids),
+            holdout_passed=sorted(passed & holdout_ids),
+            new_findings=new,
+            leaks=leaks,
+        )
+
+    def _train_report(self, verdict: Verdict, onto: str, r2rml: str) -> str:
+        """The checker-style report, restricted to train questions."""
+        train_ids = {q.id for q in self.gold.train}
+        ev = verdict.evaluation
+        train_only = Evaluation(
+            results=[r for r in ev.results if r.qid in train_ids],
+            findings=ev.findings,
+            mapped_classes=ev.mapped_classes,
+            parse_error=ev.parse_error,
+        )
+        return render(train_only, self.baseline_keys, self.harness_dir, onto, r2rml, self.gold.train)
+
+    # ── The loop ────────────────────────────────────────────────────────
+
+    def run(self) -> RunResult:
+        """Prepare, check the input, let the agent work, write the outputs."""
+        self.prepare()
+        onto, r2rml = self.original
+        n_train = len(self.gold.train)
+        before = self.verify(onto, r2rml)
+        _log(f"before: {before.summary(n_train)}; holdout {len(before.holdout_passed)}/{len(self.gold.holdout)}")
+        best: tuple[Verdict, str, str] = (before, onto, r2rml)
+        sessions: list[dict[str, Any]] = []
+
+        if len(before.train_passed) < n_train:
+            checker_cmd = kiro.checker_command(sys.executable)
+            (self.workspace / "TASK.md").write_text(
+                TASK.format(
+                    n_train=n_train,
+                    n_passing=len(before.train_passed),
+                    dialect=self.target.dialect,
+                    checker_cmd=checker_cmd,
+                    vocab_uri=VOCAB_URI,
+                ),
+                encoding="utf-8",
+            )
+            kiro.write_agent(self.workspace, checker_cmd, AGENT_RULES.format(checker_cmd=checker_cmd))
+            best, sessions = self._agent_loop(best, n_train)
+
+        verdict, fixed_onto, fixed_r2rml = best
+        result = RunResult(self.out, n_train, before, verdict, sessions)
+        self._write_outputs(result, fixed_onto, fixed_r2rml)
+        return result
+
+    def _agent_loop(self, best: tuple[Verdict, str, str], n_train: int):  # noqa: ANN202
+        env = dict(os.environ)
+        env[HARNESS_ENV] = str(self.harness_dir.resolve())
+        deadline = time.monotonic() + self.budget.total_seconds
+        message = "Complete the task described in TASK.md in this directory."
+        sessions: list[dict[str, Any]] = []
+        attempt = stalls = 0
+        transcript = self.harness_dir / "transcript.log"
+        while attempt < self.budget.max_sessions:
+            remaining = deadline - time.monotonic()
+            if sessions and remaining < MIN_SESSION_SECS:
+                _log(f"{remaining:.0f}s left, not starting another session")
+                break
+            started = time.monotonic()
+            rc = kiro.run_session(
+                self.workspace,
+                message,
+                resume=bool(sessions),
+                timeout=max(remaining, 1.0),
+                idle_timeout=self.budget.idle_seconds,
+                transcript=transcript,
+                env=env,
+                model=self.kiro_model,
+            )
+            onto = (self.workspace / "ontology.ttl").read_text(encoding="utf-8")
+            r2rml = (self.workspace / "r2rml.ttl").read_text(encoding="utf-8")
+            verdict = self.verify(onto, r2rml)
+            summary = verdict.summary(n_train)
+            sessions.append(
+                {
+                    "session": len(sessions) + 1,
+                    "rc": rc,
+                    "seconds": round(time.monotonic() - started),
+                    "summary": summary,
+                    "train_passed": verdict.train_passed,
+                    "holdout_passed": verdict.holdout_passed,
+                }
+            )
+            _log(f"session {len(sessions)} rc={rc}: {summary}; holdout {len(verdict.holdout_passed)}")
+            if verdict.clean and len(verdict.train_passed) > len(best[0].train_passed):
+                best = (verdict, onto, r2rml)
+            if verdict.clean and len(verdict.train_passed) == n_train:
+                break
+            if rc == kiro.STALLED_RC and stalls < self.budget.max_stall_resumes:
+                stalls += 1
+                message = STALL_NUDGE.format(idle_minutes=round(self.budget.idle_seconds / 60), summary=summary)
+                continue
+            attempt += 1
+            message = FEEDBACK.format(summary=summary, report=self._train_report(verdict, onto, r2rml))
+        return best, sessions
+
+    # ── Outputs ─────────────────────────────────────────────────────────
+
+    def _write_outputs(self, result: RunResult, onto: str, r2rml: str) -> None:
+        fixed = self.out / "fixed"
+        fixed.mkdir(parents=True, exist_ok=True)
+        (fixed / "ontology.ttl").write_text(onto, encoding="utf-8")
+        (fixed / "r2rml.ttl").write_text(r2rml, encoding="utf-8")
+        o_onto, o_r2rml = self.original
+        diffs = {"ontology": diff_turtle(o_onto, onto), "r2rml": diff_turtle(o_r2rml, r2rml)}
+        for name, d in diffs.items():
+            (fixed / f"{name}.diff").write_text(
+                "".join(f"- {t}\n" for t in d.removed) + "".join(f"+ {t}\n" for t in d.added), encoding="utf-8"
+            )
+        report = {
+            "gold_set": self.gold.name,
+            "train": len(self.gold.train),
+            "holdout": len(self.gold.holdout),
+            "before": _verdict_json(result.before),
+            "after": _verdict_json(result.after),
+            "sessions": result.sessions,
+            "changed_triples": {k: {"added": len(d.added), "removed": len(d.removed)} for k, d in diffs.items()},
+        }
+        (self.out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
+        (self.out / "report.md").write_text(_markdown(self.gold, result, diffs), encoding="utf-8")
+        transcript = self.harness_dir / "transcript.log"
+        if transcript.exists():
+            shutil.copy(transcript, self.out / "transcript.log")
+
+
+def _verdict_json(v: Verdict) -> dict[str, Any]:
+    return {
+        "train_passed": v.train_passed,
+        "holdout_passed": v.holdout_passed,
+        "new_findings": v.new_findings,
+        "leaks": v.leaks,
+        "parse_error": v.evaluation.parse_error,
+        "results": v.evaluation.to_dict()["results"],
+    }
+
+
+def _markdown(gold: GoldSet, result: RunResult, diffs: dict) -> str:
+    b, a = result.before, result.after
+    n_t, n_h = len(gold.train), len(gold.holdout)
+    lines = [
+        f"# Validate via Gold Set: {gold.name}",
+        "",
+        "| | Before | After |",
+        "|---|---|---|",
+        f"| Train (shown to the agent) | {len(b.train_passed)}/{n_t} | {len(a.train_passed)}/{n_t} |",
+        f"| Holdout (never shown) | {len(b.holdout_passed)}/{n_h} | {len(a.holdout_passed)}/{n_h} |",
+        "",
+        f"Agent sessions: {len(result.sessions)}. "
+        f"Changed triples: ontology +{len(diffs['ontology'].added)}/-{len(diffs['ontology'].removed)}, "
+        f"R2RML +{len(diffs['r2rml'].added)}/-{len(diffs['r2rml'].removed)}.",
+        "",
+        "## Questions",
+        "",
+        "| Id | Split | Before | After | After: verdict |",
+        "|---|---|---|---|---|",
+    ]
+    before_by = {r.qid: r for r in b.evaluation.results}
+    after_by = {r.qid: r for r in a.evaluation.results}
+    for q in gold.questions:
+        rb, ra = before_by.get(q.id), after_by.get(q.id)
+        lines.append(
+            f"| {q.id} | {q.split.value} | {'pass' if rb and rb.passed else 'fail'} | "
+            f"{'pass' if ra and ra.passed else 'fail'} | {(ra.reason if ra else '').replace('|', '/')} |"
+        )
+    lines += ["", "The fixed ontology is in `fixed/`, with a triple-level diff of each file.", ""]
+    return "\n".join(lines)
+
+
+def _log(msg: str) -> None:
+    print(f"[gold-set] {time.strftime('%H:%M:%S')} {msg}", flush=True)

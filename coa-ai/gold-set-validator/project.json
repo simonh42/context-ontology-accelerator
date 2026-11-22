@@ -1,0 +1,31 @@
+{
+  "name": "gold-set-validator",
+  "namedInputs": {
+    "default": [
+      "python"
+    ]
+  },
+  "implicitDependencies": [
+    "common",
+    "ontology-engine",
+    "context-manager"
+  ],
+  "targets": {
+    "lint": {
+      "command": "uv run ruff check coa-ai/gold-set-validator && uv run ruff format --check coa-ai/gold-set-validator && uv run mypy coa-ai/gold-set-validator/src --ignore-missing-imports --cache-dir coa-ai/gold-set-validator/.mypy_cache"
+    },
+    "test": {
+      "inputs": [
+        "default",
+        "^default"
+      ],
+      "command": "COVERAGE_FILE=coa-ai/gold-set-validator/.coverage uv run pytest coa-ai/gold-set-validator/tests/unit -m unit -v --tb=short --rootdir coa-ai/gold-set-validator --cov=coa-ai/gold-set-validator/src --cov-report=term-missing --junitxml=coa-ai/gold-set-validator/junit.xml"
+    },
+    "format": {
+      "command": "uv run ruff format coa-ai/gold-set-validator"
+    },
+    "format:check": {
+      "command": "uv run ruff format --check coa-ai/gold-set-validator"
+    }
+  }
+}

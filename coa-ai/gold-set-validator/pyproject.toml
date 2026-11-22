@@ -1,0 +1,40 @@
+[project]
+name = "coa-gold-set"
+version = "0.3.11"
+description = "Validate via Gold Set: fix a proposal's ontology until COA answers a gold set of questions correctly"
+requires-python = ">=3.12"
+
+dependencies = [
+    "coa-common",
+    "coa-ontology",
+    "coa-serve",
+    "boto3>=1.35",
+    "pydantic>=2.13.4",
+    "pyyaml>=6.0",
+    "rdflib>=7.0",
+    "structlog>=24.0",
+]
+
+[project.scripts]
+coa-gold-set = "coa_gold_set.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/coa_gold_set"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+asyncio_mode = "auto"
+markers = [
+    "unit: Unit tests",
+    "integ: Integration tests",
+]
+
+[tool.uv.sources]
+coa-common = { workspace = true }
+coa-ontology = { workspace = true }
+coa-serve = { workspace = true }

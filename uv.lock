@@ -18,6 +18,7 @@ members = [
     "coa-control-plane-server",
     "coa-data-layer",
     "coa-data-layer-server",
+    "coa-gold-set",
     "coa-mcp",
     "coa-metrics",
     "coa-ontology",
@@ -816,6 +817,33 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [{ name = "pydantic", specifier = ">=2.0" }]
+
+[[package]]
+name = "coa-gold-set"
+version = "0.3.11"
+source = { editable = "coa-ai/gold-set-validator" }
+dependencies = [
+    { name = "boto3" },
+    { name = "coa-common" },
+    { name = "coa-ontology" },
+    { name = "coa-serve" },
+    { name = "pydantic" },
+    { name = "pyyaml" },
+    { name = "rdflib" },
+    { name = "structlog" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "boto3", specifier = ">=1.35" },
+    { name = "coa-common", editable = "libs/common" },
+    { name = "coa-ontology", editable = "packages/ontology-engine" },
+    { name = "coa-serve", editable = "packages/context-manager" },
+    { name = "pydantic", specifier = ">=2.13.4" },
+    { name = "pyyaml", specifier = ">=6.0" },
+    { name = "rdflib", specifier = ">=7.0" },
+    { name = "structlog", specifier = ">=24.0" },
+]
 
 [[package]]
 name = "coa-mcp"

@@ -51,9 +51,11 @@ questions:
     match: refusal           # correct = the chatbot declines
 ```
 
-`match` decides how an answer is scored. `number`, `set` and `rows` compare the
-returned `resultRows`; `judge` uses an LLM judge on `synthesizedAnswer` for free-text
-answers; `refusal` passes when the chatbot declines.
+`match` decides how an answer is scored against the rows the generated SQL returned:
+`exact`, `number`, `set` and `rows` compare values (see
+`coa-ai/gold-set-validator/README.md`); `refusal` passes when the chatbot declines,
+including COA's own `NOT_ANSWERABLE_*` refusal row. Free-text answers (an LLM judge
+over a synthesized answer) are not supported yet, since phase 1 scores Tier 2 only.
 
 ## The loop
 
@@ -83,12 +85,21 @@ description. 100% on the questions it tuned against says little on its own. So:
 
 - **Holdout split.** Questions marked `holdout` are never shown to the agent; the report
   gives train and holdout accuracy separately. Holdout accuracy is the real result.
-- **Leak check.** The harness rejects a candidate whose added text contains any gold
-  answer literal or question text (normalized), and reports it as a failed session.
+- **Leak check.** The harness rejects a candidate whose added text contains a gold
+  answer value (three or more digits, or a string of three or more words) or six
+  consecutive words of a question. It cannot catch an instruction that reproduces an
+  answer without stating it (for example "compute the mean in integer arithmetic").
 - **Change budget.** The report lists every changed triple, so a human can see that a fix
   is general ("riagendr: 1 = male, 2 = female") rather than question-specific.
 
-## Decisions needed
+A wrong gold answer is as dangerous as a leak: the agent will fit the ontology to it.
+Compute every gold answer with reference SQL that has been reviewed, and check its
+arithmetic (integer division of integer columns is the classic trap).
+
+## Decisions
+
+Chosen: D1 = A + B (B implemented in phase 1; A, the scratch-namespace confirmation,
+is still to do), D2 = CLI first, D3 = ontology and R2RML only.
 
 ### D1. How the checker evaluates a candidate ontology
 
@@ -112,6 +123,15 @@ iterate on the live namespace.
 
 Proposed: the ontology Turtle and the R2RML mappings only. Not the source catalog
 metadata, not metrics, not the source data.
+
+## Phase 1 as built
+
+`coa-ai/gold-set-validator` (`coa-gold-set evaluate | validate`). The in-process
+checker runs the production accept-time ingest into in-memory stores (rdflib for
+Neptune, a document list for OpenSearch) and the production `NLtoSQLStrategy` over
+them, with the real Cedar engine on the seed policies for a platform admin, real
+Bedrock calls and read-only execution on the target database. kiro-cli runs on its
+V2 engine, because the V3 engine drops an allowlisted shell tool.
 
 ## Out of scope for phase 1
 

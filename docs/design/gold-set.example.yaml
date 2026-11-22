@@ -16,10 +16,13 @@ questions:
     notes: Adding demo_j gives 24814, which double-counts the 2017-2018 participants.
   - id: q3
     question: What is the average systolic blood pressure of adults by sex in 2017-March 2020?
-    answer: [[female, 121.5], [male, 126.4]]
+    answer: [[female, 121.8], [male, 126.7]]
     match: rows
     tolerance: 0.1
-    notes: Average of the available oscillometric readings, age 18 and over.
+    notes: >
+      Mean over adults (18+) of each person's mean of the available oscillometric
+      readings, in decimal arithmetic. Integer division of the integer readings gives
+      121.5 / 126.4, which is wrong.
   - id: q4
     question: What share of US adults have been told they have high blood pressure?
     answer: 31.7

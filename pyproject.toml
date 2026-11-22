@@ -75,6 +75,7 @@ members = [
     "packages/mcp-server",
     "packages/sources",
     "coa-ai/workflow-agents",
+    "coa-ai/gold-set-validator",
     "libs/common",
     "smithy-generated/control-plane-python-server",
     "smithy-generated/data-layer-python-server",
