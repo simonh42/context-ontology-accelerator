@@ -62,6 +62,11 @@ _TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_]*[A-Za-z0-9]")
 GENERIC_TERMS = {
     "AND", "ANY", "AVG", "CSV", "DATE", "DESC", "FALSE", "GMT", "IDS", "IRI", "ISO", "JSON", "KEY", "MAX",
     "MIN", "NOT", "NULL", "NULLS", "OWL", "SQL", "SUM", "TRUE", "UNION", "URI", "USD", "UTC", "YES", "XSD",
+    # SQL, which a description may legitimately use to say how to query a column.
+    "ALL", "ASC", "BETWEEN", "BIGINT", "BOOLEAN", "CASE", "CAST", "COALESCE", "COUNT", "DISTINCT", "DOUBLE",
+    "ELSE", "END", "EXISTS", "FILTER", "FLOAT", "FROM", "FULL", "GROUP", "HAVING", "INNER", "INT", "INTEGER",
+    "JOIN", "LEFT", "LIKE", "LIMIT", "NULLIF", "NUMERIC", "OUTER", "OVER", "PARTITION", "PRECISION", "REAL",
+    "RIGHT", "ROUND", "SELECT", "TEXT", "THEN", "USING", "VARCHAR", "WHEN", "WHERE", "WITH",
 }  # fmt: skip
 MAX_DISTINCT_LISTED = 30
 TOP_VALUES = 10

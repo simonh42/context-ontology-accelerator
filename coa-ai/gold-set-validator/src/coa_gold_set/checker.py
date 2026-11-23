@@ -101,8 +101,9 @@ def render(
         lines.append(f"ANSWER LEAKS ({len(leaks)}) — a candidate that writes gold answers or questions is rejected:")
         lines += [f"  - {lk.qid}: {lk.kind} {lk.value!r} in {lk.literal!r}" for lk in leaks[:20]]
     # What the agent is shown here becomes material it may cite and draw terms from.
-    shown_rows = [" ".join(map(str, r.columns)) + " " + " ".join(map(str, row)) for r in ev.results for row in r.rows]
-    log_evidence(harness, {"kind": "check", "qids": [r.qid for r in ev.results], "text": "\n".join(shown_rows)})
+    shown = [r.sql for r in ev.results if r.sql]
+    shown += [" ".join(map(str, r.columns)) + " " + " ".join(map(str, row)) for r in ev.results for row in r.rows]
+    log_evidence(harness, {"kind": "check", "qids": [r.qid for r in ev.results], "text": "\n".join(shown)})
     lines += render_grounding(
         evaluate_grounding(
             harness,

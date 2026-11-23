@@ -54,6 +54,9 @@ class TestUngrounded:
         corpus = "table demo, column riagendr; docs say RIAGENDR codes K9"
         assert find_ungrounded(["Sex (riagendr), code K9; one row per Person. NULL means missing."], corpus) == []
 
+    def test_sql_keywords_are_ordinary_vocabulary(self):
+        assert find_ungrounded(["Use CASE WHEN riagendr = 1 THEN ... WHERE it IS NOT NULL"], "riagendr") == []
+
     def test_each_term_reported_once(self):
         assert len(find_ungrounded(["NHANES", "more NHANES"], "")) == 1
 
