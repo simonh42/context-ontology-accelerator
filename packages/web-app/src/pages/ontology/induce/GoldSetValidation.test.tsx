@@ -15,6 +15,7 @@ import {
   sessionSeconds,
   sessionStatusText,
   passCount,
+  questionsSummary,
 } from "./GoldSetValidation";
 
 const api = {
@@ -211,6 +212,20 @@ describe("kiro-cli run rows", () => {
   });
 });
 
+describe("questionsSummary", () => {
+  it("counts the questions that pass and fail after the fix", () => {
+    const q = (passedAfter: boolean) => ({
+      id: "q",
+      split: "train" as const,
+      passedBefore: false,
+      passedAfter,
+    });
+    expect(questionsSummary([q(true), q(true), q(false)])).toBe(
+      "2 pass, 1 fail after the fix",
+    );
+  });
+});
+
 describe("passCount", () => {
   it("shows before, after and total, with a dash for a phase not reached", () => {
     expect(passCount(3, 5, 5)).toBe("3 → 5 / 5");
@@ -267,6 +282,14 @@ describe("GoldSetValidation", () => {
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
     renderPanel();
     expect(await screen.findByText("3 → 5 / 5")).toBeTruthy();
+    // The questions are collapsed under a header that says how they fared.
+    expect(screen.getByText("1 pass, 0 fail after the fix")).toBeTruthy();
+    const toggle = screen.getByText("Questions").closest("[aria-expanded]");
+    expect(toggle?.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle!);
+    await waitFor(() =>
+      expect(toggle?.getAttribute("aria-expanded")).toBe("true"),
+    );
     expect(screen.getByText("Mean systolic by sex?")).toBeTruthy();
     expect(screen.getByText("female, 121.80; male, 126.70")).toBeTruthy();
     expect(screen.getByText("+12 / −2")).toBeTruthy();

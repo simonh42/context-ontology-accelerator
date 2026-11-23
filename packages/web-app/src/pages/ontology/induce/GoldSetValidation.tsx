@@ -141,6 +141,18 @@ export function goldSetJobIsActive(job: GoldSetJob | null): boolean {
 }
 
 /** "3 → 5 / 5": passed before, after, of total; a dash for a phase not reached. */
+/** The collapsed Questions header's summary: how many pass after, and how many fail. */
+export function questionsSummary(
+  questions: GoldSetQuestionResult[],
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  const passed = questions.filter((q) => q.passedAfter).length;
+  return t("{passed} pass, {failed} fail after the fix", {
+    passed,
+    failed: questions.length - passed,
+  });
+}
+
 export function passCount(
   before: number | undefined,
   after: number | undefined,
@@ -256,6 +268,8 @@ export function GoldSetValidation({
   const [actionError, setActionError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  // Closed by default: a gold set can have a hundred questions.
+  const [questionsOpen, setQuestionsOpen] = useState(false);
 
   // The presigned URL changes on every poll, so the ontology is fetched once per
   // completed job, not once per URL.
@@ -738,62 +752,69 @@ export function GoldSetValidation({
               />
             )}
             {!!job.questions?.length && (
-              <Table
-                variant="embedded"
-                header={<Header variant="h3">{t("Questions")}</Header>}
-                items={job.questions}
-                wrapLines
-                columnDefinitions={[
-                  { id: "id", header: "ID", cell: (q) => q.id },
-                  {
-                    id: "split",
-                    header: t("Split"),
-                    cell: (q) => q.split,
-                  },
-                  {
-                    id: "question",
-                    header: t("Question"),
-                    cell: (q) => q.question ?? "",
-                  },
-                  {
-                    id: "expected",
-                    header: t("Expected"),
-                    cell: (q) => expectedText(q, t),
-                  },
-                  {
-                    id: "generated",
-                    header: t("Generated"),
-                    cell: (q) => q.generated ?? "",
-                  },
-                  {
-                    id: "before",
-                    header: t("Before"),
-                    cell: (q) => (
-                      <StatusIndicator
-                        type={q.passedBefore ? "success" : "error"}
-                      >
-                        {q.passedBefore ? t("Pass") : t("Fail")}
-                      </StatusIndicator>
-                    ),
-                  },
-                  {
-                    id: "after",
-                    header: t("After"),
-                    cell: (q) => (
-                      <StatusIndicator
-                        type={q.passedAfter ? "success" : "error"}
-                      >
-                        {q.passedAfter ? t("Pass") : t("Fail")}
-                      </StatusIndicator>
-                    ),
-                  },
-                  {
-                    id: "reason",
-                    header: t("Reason"),
-                    cell: (q) => q.reason ?? "",
-                  },
-                ]}
-              />
+              <ExpandableSection
+                headerText={t("Questions")}
+                headerCounter={`(${job.questions.length})`}
+                headerDescription={questionsSummary(job.questions, t)}
+                expanded={questionsOpen}
+                onChange={({ detail }) => setQuestionsOpen(detail.expanded)}
+              >
+                <Table
+                  variant="embedded"
+                  items={job.questions}
+                  wrapLines
+                  columnDefinitions={[
+                    { id: "id", header: "ID", cell: (q) => q.id },
+                    {
+                      id: "split",
+                      header: t("Split"),
+                      cell: (q) => q.split,
+                    },
+                    {
+                      id: "question",
+                      header: t("Question"),
+                      cell: (q) => q.question ?? "",
+                    },
+                    {
+                      id: "expected",
+                      header: t("Expected"),
+                      cell: (q) => expectedText(q, t),
+                    },
+                    {
+                      id: "generated",
+                      header: t("Generated"),
+                      cell: (q) => q.generated ?? "",
+                    },
+                    {
+                      id: "before",
+                      header: t("Before"),
+                      cell: (q) => (
+                        <StatusIndicator
+                          type={q.passedBefore ? "success" : "error"}
+                        >
+                          {q.passedBefore ? t("Pass") : t("Fail")}
+                        </StatusIndicator>
+                      ),
+                    },
+                    {
+                      id: "after",
+                      header: t("After"),
+                      cell: (q) => (
+                        <StatusIndicator
+                          type={q.passedAfter ? "success" : "error"}
+                        >
+                          {q.passedAfter ? t("Pass") : t("Fail")}
+                        </StatusIndicator>
+                      ),
+                    },
+                    {
+                      id: "reason",
+                      header: t("Reason"),
+                      cell: (q) => q.reason ?? "",
+                    },
+                  ]}
+                />
+              </ExpandableSection>
             )}
           </SpaceBetween>
         </Container>

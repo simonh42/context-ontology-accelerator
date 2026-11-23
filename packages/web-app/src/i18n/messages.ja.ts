@@ -2554,6 +2554,8 @@ export const MESSAGES_JA = {
   "Agent sessions": "エージェントのセッション",
   Seconds: "秒",
   Questions: "質問",
+  "{passed} pass, {failed} fail after the fix":
+    "修正後: 合格 {passed}、不合格 {failed}",
   Split: "区分",
   Before: "修正前",
   After: "修正後",
