@@ -18,7 +18,7 @@ from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from decimal import Decimal
 from threading import Event, Thread
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import httpx
 from coa_common.bedrock_metrics import (
@@ -261,6 +261,9 @@ class WorkbenchInductionRequest(BaseModel):
     grounding_mode: str = Field(
         default="ENHANCED", validation_alias=AliasChoices("grounding_mode", "groundingMode")
     )  # "NONE" | "STANDARD" | "ENHANCED"
+    # "ai" (default) | "minimal": no grounding, no model calls, and only source- or
+    # steward-provided metadata (see minimal_tables and the Smithy InductionBuild).
+    build: Literal["ai", "minimal"] = "ai"
     graph_arn: str | None = Field(
         default=None,
         validation_alias=AliasChoices("graph_arn", "graphArn"),
@@ -829,9 +832,20 @@ def _run_induction(
             if not all_tables:
                 raise ValueError(f"No tables found in datasources: {body.datasource_ids}")
 
+            minimal = body.build == "minimal"
+            if minimal:
+                # Once, here: the ontology, the R2RML, the constraint config and the
+                # fingerprint all see the same source/steward-only tables.
+                from coa_ontology.inducer.strategies.table_to_ontology import minimal_tables
+
+                all_tables = minimal_tables(all_tables)
+
             # Duplicate detection: check if an accepted proposal with identical
             # structure already exists. Compares table names + column names/types + FKs.
+            # A minimal build is a different ontology from an AI one over the same schema.
             fingerprint = _compute_structural_fingerprint(all_tables)
+            if minimal:
+                fingerprint = f"minimal:{fingerprint}"
             existing_accepted = dynamo_store.list_proposals(namespace=ns, status="accepted")
             for existing in existing_accepted:
                 e_meta = existing.get("metadata") or {}
@@ -919,7 +933,8 @@ def _run_induction(
             pipeline.oc = StoreOntologyCatalogAdapter(ns_graph, ns_vec, namespace=ns)
 
             resolved_grounding_ids: list[str] = []
-            if body.grounding_ontology_ids:
+            # A minimal build grounds nothing, so it loads no grounding ontology.
+            if body.grounding_ontology_ids and not minimal:
                 resolved_grounding_ids = _load_grounding_ontologies(
                     grounding_keys=body.grounding_ontology_ids,
                     namespace=ns,
@@ -961,9 +976,11 @@ def _run_induction(
                 structural_weight=body.structural_weight,
                 # Pass as-is: an empty pool means no grounding (no global fallback).
                 grounding_ontology_ids=resolved_grounding_ids,
-                grounding_mode=body.grounding_mode,
+                grounding_mode="NONE" if minimal else body.grounding_mode,
                 cost_tracker=cost_tracker,
                 namespace_language=namespace_language,
+                # Only table_to_ontology takes it (start_induction rejects minimal elsewhere).
+                **({"build": body.build} if minimal else {}),
             )
             r2rml_graph = strategy_instance.build_r2rml(
                 ontology_uri_prefix=body.ontology_uri_prefix,
@@ -1047,6 +1064,7 @@ def _run_induction(
                     "grounding_ontologies_used": grounding_report_uris,
                     "structural_fingerprint": fingerprint,
                     "has_constraint_config": True,
+                    "build": body.build,
                     # Diagnostic snapshot of the immutable namespace language this
                     # run used; the namespace remains the authority.
                     "namespaceLanguage": namespace_language,
@@ -1195,6 +1213,9 @@ def start_induction(body: WorkbenchInductionRequest, request: Request, namespace
     # accepted ontology and reads no data source list.
     if body.strategy not in (_UNSTRUCTURED_STRATEGY, "bridge_to_tables") and not body.datasource_ids:
         raise HTTPException(400, "datasource_ids must list at least one data source for a table-based strategy")
+    # The other strategies have no minimal build; they would silently use AI.
+    if body.build == "minimal" and body.strategy != "table_to_ontology":
+        raise HTTPException(400, "build 'minimal' applies only to strategy 'table_to_ontology'")
     # Resolve the immutable namespace language once, before any job state is
     # written, and hand it to whichever pipeline runs.
     namespace_language = namespace_language_or_404(namespace, request.app.state.config)

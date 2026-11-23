@@ -190,6 +190,9 @@ export function OntologyPage() {
   >([]);
   const [strategy, setStrategy] = useState("table_to_ontology");
   const [groundingMode, setGroundingMode] = useState("ENHANCED");
+  const [build, setBuild] = useState<"ai" | "minimal">("ai");
+  // Only Table to Ontology has a minimal build; the other strategies always use AI.
+  const minimalBuild = strategy === "table_to_ontology" && build === "minimal";
   const [confidenceThreshold, setConfidenceThreshold] = useState(0.8);
   const [pollingJobId, setPollingJobId] = useState<string | null>(null);
   const [pollingJobStatus, setPollingJobStatus] = useState<string>("pending");
@@ -516,18 +519,31 @@ export function OntologyPage() {
             namespace: namespaceId,
             strategy,
           })
-        : await triggerInduction(apiClient, namespaceId, {
-            datasource_ids: dsIds,
-            ontology_uri_prefix: `http://coa.amazon.com/namespace/${namespaceId}/ontology/induced#`,
-            namespace: namespaceId,
-            strategy,
-            confidence_threshold: confidenceThreshold,
-            grounding_mode: groundingMode,
-            grounding_ontology_ids:
-              selectedFoundationalKeys.length > 0
-                ? selectedFoundationalKeys
-                : undefined,
-          });
+        : await triggerInduction(
+            apiClient,
+            namespaceId,
+            minimalBuild
+              ? {
+                  // No AI: the server grounds nothing, so send no grounding settings.
+                  datasource_ids: dsIds,
+                  ontology_uri_prefix: `http://coa.amazon.com/namespace/${namespaceId}/ontology/induced#`,
+                  namespace: namespaceId,
+                  strategy,
+                  build: "minimal",
+                }
+              : {
+                  datasource_ids: dsIds,
+                  ontology_uri_prefix: `http://coa.amazon.com/namespace/${namespaceId}/ontology/induced#`,
+                  namespace: namespaceId,
+                  strategy,
+                  confidence_threshold: confidenceThreshold,
+                  grounding_mode: groundingMode,
+                  grounding_ontology_ids:
+                    selectedFoundationalKeys.length > 0
+                      ? selectedFoundationalKeys
+                      : undefined,
+                },
+          );
       setActiveTab("proposals");
       setPollingJobId(job.job_id);
       // Re-derive the lock from the server now that a run is in flight.
@@ -831,131 +847,64 @@ export function OntologyPage() {
                   />
                 </FormField>
 
-                {/* Grounding ontologies — available for BOTH strategies. The
+                {strategy === "table_to_ontology" && (
+                  <FormField
+                    label={t("Build")}
+                    description={t("How to build the ontology.")}
+                  >
+                    <RadioGroup
+                      value={build}
+                      onChange={({ detail }) =>
+                        setBuild(detail.value === "minimal" ? "minimal" : "ai")
+                      }
+                      items={[
+                        {
+                          value: "ai",
+                          label: t("With AI (recommended)"),
+                          description: t(
+                            "Grounds tables against the selected ontologies and keeps the descriptions, synonyms and keys the source scan recorded, AI-generated ones included.",
+                          ),
+                        },
+                        {
+                          value: "minimal",
+                          label: t("Minimal (no AI)"),
+                          description: t(
+                            "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Validate via Gold Set to fill in the meaning.",
+                          ),
+                        },
+                      ]}
+                    />
+                  </FormField>
+                )}
+
+                {!minimalBuild && (
+                  <>
+                    {/* Grounding ontologies — available for BOTH strategies. The
                     structured path grounds tables and the unstructured (lexical
                     graph) path grounds its induced classes against the same
                     loaded foundational ontologies. */}
-                <FormField
-                  label={t("Grounding ontologies (optional)")}
-                  info={
-                    <Popover
-                      header={t("What is grounding?")}
-                      size="large"
-                      triggerType="custom"
-                      content={
-                        <SpaceBetween size="xs">
-                          <Box variant="p">
-                            {t(
-                              "Grounding aligns your induced ontology against existing well-known ontologies. Instead of creating novel classes for every table or concept, the inducer checks if an equivalent concept already exists in a loaded ontology and reuses it.",
-                            )}
-                          </Box>
-                          <Box variant="p">
-                            {t(
-                              "This improves interoperability — your ontology shares vocabulary with industry standards (Schema.org, FIBO, Dublin Core, etc.) making it easier to integrate with other systems.",
-                            )}
-                          </Box>
-                          <Box variant="p">
-                            {t(
-                              "This run grounds against EXACTLY the ontologies selected here. Your namespace's accepted induced ontologies are pre-selected by default (so new runs converge with prior ones), but you can deselect them. With nothing selected, every table/concept is treated as novel.",
-                            )}
-                          </Box>
-                        </SpaceBetween>
-                      }
-                    >
-                      <Link variant="info">{t("Info")}</Link>
-                    </Popover>
-                  }
-                  description={t(
-                    "Pick the ontologies to ground against for this run. Accepted induced ontologies are pre-selected (deselect to skip). Load foundational/uploaded ontologies from the Reference ontologies tab first.",
-                  )}
-                  constraintText={t(
-                    "Ontologies still embedding or failed to ingest are shown but not selectable.",
-                  )}
-                >
-                  {foundationalError && (
-                    <Alert
-                      type="warning"
-                      dismissible
-                      onDismiss={() => setFoundationalError(null)}
-                    >
-                      {t("Could not load ontologies: {error}", {
-                        error: foundationalError,
-                      })}
-                    </Alert>
-                  )}
-                  <Multiselect
-                    placeholder={
-                      foundationalCatalog === null
-                        ? t("Loading…")
-                        : t("Pick loaded ontologies to ground against")
-                    }
-                    selectedOptions={selectedFoundationalKeys.map((uri) => {
-                      const rec = loadedOntologyRecords.find(
-                        (r) => r.uri === uri,
-                      );
-                      return {
-                        value: uri,
-                        label: rec?.title || uri.split("/").pop() || uri,
-                      };
-                    })}
-                    onChange={({ detail }) =>
-                      setSelectedFoundationalKeys(
-                        detail.selectedOptions
-                          .map((o) => o.value)
-                          .filter((v): v is string => Boolean(v)),
-                      )
-                    }
-                    // Readiness comes from ontologyIngestState so this view matches the list.
-                    options={loadedOntologyRecords.map((rec) => {
-                      const ingestState = ontologyIngestState(rec);
-                      const isReady = ingestState === "ready";
-                      const statusLabel =
-                        ingestState === "failed"
-                          ? t("⚠️ Ingest failed")
-                          : ingestState === "ingesting"
-                            ? t("⏳ Embedding…")
-                            : undefined;
-                      return {
-                        value: rec.uri,
-                        label: rec.title || rec.ontologyId,
-                        labelTag:
-                          rec.ontologyType === "induced"
-                            ? t("Induced")
-                            : rec.ontologyType === "foundational"
-                              ? t("Foundational")
-                              : t("Uploaded"),
-                        description: statusLabel ?? rec.uri,
-                        disabled: !isReady,
-                      };
-                    })}
-                    disabled={foundationalCatalog === null}
-                    filteringType="auto"
-                  />
-                </FormField>
-
-                {/* Grounding mode + confidence — shown whenever grounding will run,
-                    i.e. at least one ontology is selected (induced ontologies are
-                    pre-selected by default). If the user deselects everything, no
-                    grounding happens, so the mode controls are hidden. */}
-                {selectedFoundationalKeys.length > 0 && (
-                  <>
                     <FormField
-                      label={t("Grounding mode")}
+                      label={t("Grounding ontologies (optional)")}
                       info={
                         <Popover
-                          header={t("Grounding modes")}
+                          header={t("What is grounding?")}
                           size="large"
                           triggerType="custom"
                           content={
                             <SpaceBetween size="xs">
                               <Box variant="p">
                                 {t(
-                                  "Enhanced — Three-stage matching: exact name match → embedding similarity recall → LLM disambiguation for ambiguous candidates. Most accurate but incurs ~1 LLM call per table. Use when precision matters and cost is acceptable.",
+                                  "Grounding aligns your induced ontology against existing well-known ontologies. Instead of creating novel classes for every table or concept, the inducer checks if an equivalent concept already exists in a loaded ontology and reuses it.",
                                 )}
                               </Box>
                               <Box variant="p">
                                 {t(
-                                  "Standard — Two-stage matching: exact name match → embedding similarity with a confidence threshold. Fully deterministic, no LLM cost. Use for large schemas where speed and cost are priorities.",
+                                  "This improves interoperability — your ontology shares vocabulary with industry standards (Schema.org, FIBO, Dublin Core, etc.) making it easier to integrate with other systems.",
+                                )}
+                              </Box>
+                              <Box variant="p">
+                                {t(
+                                  "This run grounds against EXACTLY the ontologies selected here. Your namespace's accepted induced ontologies are pre-selected by default (so new runs converge with prior ones), but you can deselect them. With nothing selected, every table/concept is treated as novel.",
                                 )}
                               </Box>
                             </SpaceBetween>
@@ -965,51 +914,152 @@ export function OntologyPage() {
                         </Popover>
                       }
                       description={t(
-                        "How to match source concepts against the selected ontologies.",
+                        "Pick the ontologies to ground against for this run. Accepted induced ontologies are pre-selected (deselect to skip). Load foundational/uploaded ontologies from the Reference ontologies tab first.",
+                      )}
+                      constraintText={t(
+                        "Ontologies still embedding or failed to ingest are shown but not selectable.",
                       )}
                     >
-                      <RadioGroup
-                        value={groundingMode}
-                        onChange={({ detail }) =>
-                          setGroundingMode(detail.value)
+                      {foundationalError && (
+                        <Alert
+                          type="warning"
+                          dismissible
+                          onDismiss={() => setFoundationalError(null)}
+                        >
+                          {t("Could not load ontologies: {error}", {
+                            error: foundationalError,
+                          })}
+                        </Alert>
+                      )}
+                      <Multiselect
+                        placeholder={
+                          foundationalCatalog === null
+                            ? t("Loading…")
+                            : t("Pick loaded ontologies to ground against")
                         }
-                        items={[
-                          {
-                            value: "ENHANCED",
-                            label: t("Enhanced (recommended)"),
-                            description: t(
-                              "Exact-name match + embedding recall + LLM disambiguation. Best accuracy, ~1 LLM call per table.",
-                            ),
-                          },
-                          {
-                            value: "STANDARD",
-                            label: t("Standard"),
-                            description: t(
-                              "Exact-name match + embedding recall only. Deterministic, faster, no LLM cost.",
-                            ),
-                          },
-                        ]}
+                        selectedOptions={selectedFoundationalKeys.map((uri) => {
+                          const rec = loadedOntologyRecords.find(
+                            (r) => r.uri === uri,
+                          );
+                          return {
+                            value: uri,
+                            label: rec?.title || uri.split("/").pop() || uri,
+                          };
+                        })}
+                        onChange={({ detail }) =>
+                          setSelectedFoundationalKeys(
+                            detail.selectedOptions
+                              .map((o) => o.value)
+                              .filter((v): v is string => Boolean(v)),
+                          )
+                        }
+                        // Readiness comes from ontologyIngestState so this view matches the list.
+                        options={loadedOntologyRecords.map((rec) => {
+                          const ingestState = ontologyIngestState(rec);
+                          const isReady = ingestState === "ready";
+                          const statusLabel =
+                            ingestState === "failed"
+                              ? t("⚠️ Ingest failed")
+                              : ingestState === "ingesting"
+                                ? t("⏳ Embedding…")
+                                : undefined;
+                          return {
+                            value: rec.uri,
+                            label: rec.title || rec.ontologyId,
+                            labelTag:
+                              rec.ontologyType === "induced"
+                                ? t("Induced")
+                                : rec.ontologyType === "foundational"
+                                  ? t("Foundational")
+                                  : t("Uploaded"),
+                            description: statusLabel ?? rec.uri,
+                            disabled: !isReady,
+                          };
+                        })}
+                        disabled={foundationalCatalog === null}
+                        filteringType="auto"
                       />
                     </FormField>
-                    {groundingMode === "STANDARD" && (
-                      <FormField
-                        label={t("Confidence threshold: {percent}%", {
-                          percent: Math.round(confidenceThreshold * 100),
-                        })}
-                        description={t(
-                          "Only concepts above this threshold are auto-matched. Lower = more matches but more false positives.",
-                        )}
-                      >
-                        <Slider
-                          value={confidenceThreshold}
-                          onChange={({ detail }) =>
-                            setConfidenceThreshold(detail.value)
+
+                    {/* Grounding mode + confidence — shown whenever grounding will run,
+                    i.e. at least one ontology is selected (induced ontologies are
+                    pre-selected by default). If the user deselects everything, no
+                    grounding happens, so the mode controls are hidden. */}
+                    {selectedFoundationalKeys.length > 0 && (
+                      <>
+                        <FormField
+                          label={t("Grounding mode")}
+                          info={
+                            <Popover
+                              header={t("Grounding modes")}
+                              size="large"
+                              triggerType="custom"
+                              content={
+                                <SpaceBetween size="xs">
+                                  <Box variant="p">
+                                    {t(
+                                      "Enhanced — Three-stage matching: exact name match → embedding similarity recall → LLM disambiguation for ambiguous candidates. Most accurate but incurs ~1 LLM call per table. Use when precision matters and cost is acceptable.",
+                                    )}
+                                  </Box>
+                                  <Box variant="p">
+                                    {t(
+                                      "Standard — Two-stage matching: exact name match → embedding similarity with a confidence threshold. Fully deterministic, no LLM cost. Use for large schemas where speed and cost are priorities.",
+                                    )}
+                                  </Box>
+                                </SpaceBetween>
+                              }
+                            >
+                              <Link variant="info">{t("Info")}</Link>
+                            </Popover>
                           }
-                          min={0.5}
-                          max={0.95}
-                          step={0.05}
-                        />
-                      </FormField>
+                          description={t(
+                            "How to match source concepts against the selected ontologies.",
+                          )}
+                        >
+                          <RadioGroup
+                            value={groundingMode}
+                            onChange={({ detail }) =>
+                              setGroundingMode(detail.value)
+                            }
+                            items={[
+                              {
+                                value: "ENHANCED",
+                                label: t("Enhanced (recommended)"),
+                                description: t(
+                                  "Exact-name match + embedding recall + LLM disambiguation. Best accuracy, ~1 LLM call per table.",
+                                ),
+                              },
+                              {
+                                value: "STANDARD",
+                                label: t("Standard"),
+                                description: t(
+                                  "Exact-name match + embedding recall only. Deterministic, faster, no LLM cost.",
+                                ),
+                              },
+                            ]}
+                          />
+                        </FormField>
+                        {groundingMode === "STANDARD" && (
+                          <FormField
+                            label={t("Confidence threshold: {percent}%", {
+                              percent: Math.round(confidenceThreshold * 100),
+                            })}
+                            description={t(
+                              "Only concepts above this threshold are auto-matched. Lower = more matches but more false positives.",
+                            )}
+                          >
+                            <Slider
+                              value={confidenceThreshold}
+                              onChange={({ detail }) =>
+                                setConfidenceThreshold(detail.value)
+                              }
+                              min={0.5}
+                              max={0.95}
+                              step={0.05}
+                            />
+                          </FormField>
+                        )}
+                      </>
                     )}
                   </>
                 )}

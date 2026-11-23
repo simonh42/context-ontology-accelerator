@@ -68,6 +68,22 @@ enum GroundingMode {
     ENHANCED = "ENHANCED"
 }
 
+/// How a `table_to_ontology` induction builds the ontology.
+enum InductionBuild {
+    /// Default: grounding against existing ontologies (`groundingMode`) plus
+    /// every description, synonym, glossary term, tag and key the source scan
+    /// recorded, AI-generated ones included.
+    AI = "ai"
+
+    /// No AI: one class per table and one property per column, named after the
+    /// physical names, with only the metadata the source or a data steward
+    /// provided. Grounding is off (`groundingMode` is ignored), no model is
+    /// called, descriptions, synonyms, glossary terms and tags the catalog marks
+    /// as generated are dropped, and AI-inferred primary and foreign keys are
+    /// left out. Review it, or let Validate via Gold Set fill in the meaning.
+    MINIMAL = "minimal"
+}
+
 /// Induction job status.
 ///
 /// The first group of stages (PENDING through FAILED) covers the structured
@@ -396,6 +412,11 @@ operation StartInduction {
         /// How aggressively to ground induced classes against existing ontologies.
         /// Defaults to ENHANCED when omitted.
         groundingMode: GroundingMode
+
+        /// How to build a `table_to_ontology` ontology: `ai` (default) or
+        /// `minimal` (no AI; see InductionBuild). Set to `minimal` on another
+        /// strategy it returns 400.
+        build: InductionBuild
 
         /// Caller-selected lexical sources are not supported. A Neptune Analytics
         /// graph ARN or graph id returns HTTP 422 with ``detail.code`` set to

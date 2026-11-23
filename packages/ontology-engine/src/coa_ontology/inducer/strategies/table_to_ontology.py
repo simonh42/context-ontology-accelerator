@@ -158,6 +158,66 @@ def _match_for_table(
     return legacy_matches.get((table.name, column_name))
 
 
+# Catalog fields a minimal build drops when ``generatedFields`` says COA generated them.
+_GENERATED_TEXT_FIELDS: dict[str, str | list[str] | None] = {
+    "description": None,
+    "synonyms": [],
+    "glossaryTerms": [],
+    "tags": [],
+}
+# Key provenance a minimal build drops: a model's guess, not the source's or a steward's.
+_AI_KEY_SOURCES = frozenset({"AI_INFERRED", "AI_GENERATED"})
+
+
+def _generated_cleared(item) -> dict:  # noqa: ANN001 — a CatalogTable or CatalogColumn
+    """``model_copy`` updates emptying the item's COA-generated text fields."""
+    generated = set(item.generatedFields)
+    update = {f: empty for f, empty in _GENERATED_TEXT_FIELDS.items() if f in generated}
+    return {**update, "generatedFields": sorted(generated - set(update))}
+
+
+def minimal_tables(tables: list[CatalogTable]) -> list[CatalogTable]:
+    """The tables with only source- and steward-provided metadata (the ``minimal`` build).
+
+    Drops each description, synonym list, glossary-term list and tag list the
+    catalog marks as COA-generated (``generatedFields``), and every primary or
+    foreign key whose provenance is AI (``relationshipType`` ``AI_INFERRED`` /
+    ``AI_GENERATED``), clearing a column's ``PRIMARY_KEY`` marker with its key.
+    Names, data types, sampled distinct values and source-reported keys stay.
+    """
+    out = []
+    for table in tables:
+        kept = [c for c in (table.tableConstraints or []) if (c.relationshipType or "") not in _AI_KEY_SOURCES]
+        pk_columns = {col for c in kept if c.constraintType == "PRIMARY_KEY" for col in c.columns}
+        columns = []
+        for col in table.columns:
+            update = _generated_cleared(col)
+            if col.constraint == "PRIMARY_KEY" and col.name not in pk_columns:
+                update["constraint"] = None  # its key was AI-inferred
+            columns.append(col.model_copy(update=update))
+        out.append(
+            table.model_copy(update={**_generated_cleared(table), "columns": columns, "tableConstraints": kept or None})
+        )
+    return out
+
+
+def _all_novel(tables: list[CatalogTable]) -> list[ConceptMatch]:
+    """A novel match for every table (``source_column == ""``) and every column."""
+    return [
+        ConceptMatch(
+            source_column=column_name,
+            source_table=table.name,
+            source_table_identity=table_identity(table),
+            matched_class_uri=None,
+            matched_ontology_id=None,
+            similarity=None,
+            match_type="novel",
+        )
+        for table in tables
+        for column_name in ("", *(col.name for col in table.columns))
+    ]
+
+
 class TableToOntologyStrategy(InductionStrategy):
     """Original strategy: embed table/column names, match via cosine similarity."""
 
@@ -176,8 +236,11 @@ class TableToOntologyStrategy(InductionStrategy):
         grounding_mode: str = "ENHANCED",
         cost_tracker: CostTracker | None = None,
         namespace_language: str = DEFAULT_LANGUAGE,
+        build: str = "ai",
     ) -> tuple[Graph, set[str], list[ConceptMatch], list[dict]]:
         """Induce an ontology by embedding table/column names and matching by similarity.
+
+        With ``build="minimal"`` nothing is embedded or grounded: see :func:`minimal_tables`.
 
         Args:
             tables: Source table metadata to induce from.
@@ -194,6 +257,8 @@ class TableToOntologyStrategy(InductionStrategy):
             cost_tracker: Optional per-job Bedrock usage accumulator.
             namespace_language: Canonical language of the namespace. Selects the
                 fixed-text templates and the tag asserted on generated literals.
+            build: "ai" (default) or "minimal": no embedding, no grounding, and
+                only source- or steward-provided metadata (:func:`minimal_tables`).
 
         Returns:
             A tuple of the proposal graph, the set of novel table names, and the
@@ -221,6 +286,15 @@ class TableToOntologyStrategy(InductionStrategy):
         # INDUCER_TABLE_BATCH_SIZE is the tuning lever. Default 500
         # tables/batch ≈ 8.4k columns × 32 KB ≈ 270 MB peak — huge margin under
         # 32 GB. Lower it if per-column fan-out or vector dim grows.
+
+        if build == "minimal":
+            # No AI: no concept embedding, no grounding (so no Bedrock call), and
+            # only source- or steward-provided metadata. Every table is novel.
+            tables = minimal_tables(tables)
+            proposal_graph, novel_tables = self._build_proposal_ontology(
+                ontology_uri_prefix, tables, _all_novel(tables), namespace_language=namespace_language
+            )
+            return proposal_graph, novel_tables, _all_novel(tables), []
 
         batch_size = int(os.getenv("INDUCER_TABLE_BATCH_SIZE", str(DEFAULT_TABLE_BATCH_SIZE)))
         all_matches: list[ConceptMatch] = []
@@ -306,19 +380,7 @@ class TableToOntologyStrategy(InductionStrategy):
                     grounding_mode,
                     len(table_batch),
                 )
-                matches = [
-                    ConceptMatch(
-                        source_column=column_name,
-                        source_table=table.name,
-                        source_table_identity=table_identity(table),
-                        matched_class_uri=None,
-                        matched_ontology_id=None,
-                        similarity=None,
-                        match_type="novel",
-                    )
-                    for table in table_batch
-                    for column_name in ("", *(col.name for col in table.columns))
-                ]
+                matches = _all_novel(table_batch)
 
             # Accumulate this batch's ColumnMatch duration (zeroed above, so this
             # is exactly what match_concepts recorded for this batch — 0 on a

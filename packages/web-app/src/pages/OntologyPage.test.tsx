@@ -569,6 +569,25 @@ describe("Induce Ontology modal — grounding is available for both strategies",
     ).toBeInTheDocument();
   });
 
+  it("offers a minimal build that hides the grounding settings", async () => {
+    await openInductionModal();
+    expect(screen.getByText("Build")).toBeInTheDocument();
+    expect(screen.getByLabelText(/With AI \(recommended\)/)).toBeChecked();
+    expect(
+      screen.getByText("Grounding ontologies (optional)"),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText(/Minimal \(no AI\)/));
+    await waitFor(() =>
+      expect(screen.queryByText("Grounding ontologies (optional)")).toBeNull(),
+    );
+
+    fireEvent.click(screen.getByLabelText(/With AI \(recommended\)/));
+    expect(
+      await screen.findByText("Grounding ontologies (optional)"),
+    ).toBeInTheDocument();
+  });
+
   it("keeps the grounding option when the unstructured strategy is selected", async () => {
     await openInductionModal();
     expect(

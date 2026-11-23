@@ -1544,6 +1544,13 @@ export function ProposalDetailPage() {
                         label: t("Tables / columns"),
                         value: `${md.tables_processed ?? "?"} / ${md.columns_processed ?? "?"}`,
                       },
+                      {
+                        label: t("Build"),
+                        value:
+                          md.build === "minimal"
+                            ? t("Minimal (no AI)")
+                            : t("With AI"),
+                      },
                     ]
                   : []),
                 {

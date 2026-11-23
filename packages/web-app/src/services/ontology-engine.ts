@@ -179,6 +179,8 @@ export interface TriggerInductionInput {
   grounding_ontology_ids?: string[];
   strategy?: string;
   grounding_mode?: string;
+  /** table_to_ontology only: "ai" (default) or "minimal" (no AI, no grounding). */
+  build?: "ai" | "minimal";
   graph_arn?: string;
 }
 
