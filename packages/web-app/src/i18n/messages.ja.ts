@@ -2659,8 +2659,8 @@ export const MESSAGES_JA = {
   "{answer} (± {tolerance})": "{answer} (± {tolerance})",
   // Validate via Gold Set: one row per kiro-cli run.
   "kiro-cli runs": "kiro-cli の実行",
-  "kiro-cli has not started yet: the harness checks the input ontology on every question first.":
-    "kiro-cli はまだ開始していません。先にハーネスが入力オントロジーをすべての質問で確認しています。",
+  "Scoring your current ontology against the gold questions. kiro-cli starts when that finishes.":
+    "現在のオントロジーをゴールド質問で採点しています。完了すると kiro-cli が開始されます。",
   Run: "実行",
   Started: "開始時刻",
   Running: "実行中",

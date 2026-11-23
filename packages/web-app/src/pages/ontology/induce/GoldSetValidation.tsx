@@ -903,7 +903,7 @@ export function GoldSetValidation({
                 empty={
                   <Box textAlign="center" color="text-body-secondary">
                     {t(
-                      "kiro-cli has not started yet: the harness checks the input ontology on every question first.",
+                      "Scoring your current ontology against the gold questions. kiro-cli starts when that finishes.",
                     )}
                   </Box>
                 }
