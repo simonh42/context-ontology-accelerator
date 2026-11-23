@@ -259,7 +259,7 @@ describe("GoldSetValidation", () => {
 
   it("shows nothing without a job", () => {
     renderPanel();
-    expect(screen.queryByText("Apply fixed ontology")).toBeNull();
+    expect(screen.queryByText("Apply auto-modified ontology")).toBeNull();
   });
 
   it("reloads the remembered job and shows its result", async () => {
@@ -277,6 +277,51 @@ describe("GoldSetValidation", () => {
     ]);
   });
 
+  it("hands the completed job's auto-modified ontology to the page", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    api.fetchTurtleFromUrl.mockResolvedValue("@prefix ex: <urn:x#> .");
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModifiedOntology={received}
+      />,
+    );
+    await waitFor(() =>
+      expect(received).toHaveBeenCalledWith({
+        turtle: "@prefix ex: <urn:x#> .",
+      }),
+    );
+    expect(api.fetchTurtleFromUrl).toHaveBeenCalledWith("https://s3/o");
+  });
+
+  it("reports an auto-modified ontology that cannot be fetched", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    api.fetchTurtleFromUrl.mockRejectedValue(new Error("403"));
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModifiedOntology={received}
+      />,
+    );
+    await waitFor(() =>
+      expect(received).toHaveBeenCalledWith({ error: "403" }),
+    );
+  });
+
   it("applies the result and refreshes the proposal", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
@@ -284,7 +329,9 @@ describe("GoldSetValidation", () => {
     const onApplied = vi.fn();
     renderPanel(false, onApplied);
     fireEvent.click(
-      (await screen.findByText("Apply fixed ontology")).closest("button")!,
+      (await screen.findByText("Apply auto-modified ontology")).closest(
+        "button",
+      )!,
     );
     await waitFor(() => expect(onApplied).toHaveBeenCalled());
     expect(api.applyGoldSetResult.mock.calls[0].slice(1)).toEqual([
@@ -299,7 +346,9 @@ describe("GoldSetValidation", () => {
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
     renderPanel(true);
     expect(
-      (await screen.findByText("Apply fixed ontology")).closest("button"),
+      (await screen.findByText("Apply auto-modified ontology")).closest(
+        "button",
+      ),
     ).toBeDisabled();
   });
 
@@ -324,8 +373,10 @@ describe("GoldSetValidation", () => {
       async (url: string) => files[url],
     );
     renderPanel();
-    const ontology = await screen.findByText("Ontology: original and fixed");
-    expect(screen.getByText("R2RML: original and fixed")).toBeTruthy();
+    const ontology = await screen.findByText(
+      "Ontology: original and auto-modified",
+    );
+    expect(screen.getByText("R2RML: original and auto-modified")).toBeTruthy();
     expect(api.fetchTurtleFromUrl).not.toHaveBeenCalled();
 
     fireEvent.click(ontology);
@@ -338,7 +389,7 @@ describe("GoldSetValidation", () => {
       "https://s3/ob",
     ]);
 
-    fireEvent.click(screen.getByText("R2RML: original and fixed"));
+    fireEvent.click(screen.getByText("R2RML: original and auto-modified"));
     expect(await screen.findByText("No changes")).toBeTruthy();
   });
 
@@ -347,7 +398,9 @@ describe("GoldSetValidation", () => {
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
     renderPanel();
     await screen.findByText("3 → 5 / 5");
-    expect(screen.queryByText("Ontology: original and fixed")).toBeNull();
+    expect(
+      screen.queryByText("Ontology: original and auto-modified"),
+    ).toBeNull();
   });
 
   it("starts a confirmation", async () => {

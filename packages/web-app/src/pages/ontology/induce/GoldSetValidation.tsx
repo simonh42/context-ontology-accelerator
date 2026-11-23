@@ -1,7 +1,7 @@
 // Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 // SPDX-License-Identifier: Apache-2.0
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
@@ -167,7 +167,7 @@ function statusType(
  * Validate via Gold Set: the start dialog plus the job's progress and result
  * (before/after per question, Apply, Confirm in scratch namespace, downloads).
  */
-/** One output file, original beside fixed; both are fetched the first time it is opened. */
+/** One output file, original beside auto-modified; both are fetched the first time it is opened. */
 function GoldSetFileDiff({
   title,
   beforeUrl,
@@ -212,7 +212,7 @@ function GoldSetFileDiff({
           before={texts.before}
           after={texts.after}
           beforeLabel={t("Original")}
-          afterLabel={t("Fixed")}
+          afterLabel={t("Auto-modified")}
         />
       ) : (
         <StatusIndicator type="loading">{t("Loading")}</StatusIndicator>
@@ -228,6 +228,7 @@ export function GoldSetValidation({
   onDialogDismiss,
   readOnly,
   onApplied,
+  onAutoModifiedOntology,
 }: {
   namespaceId: string;
   proposalId: string;
@@ -235,6 +236,13 @@ export function GoldSetValidation({
   onDialogDismiss: () => void;
   readOnly: boolean;
   onApplied: () => void;
+  /**
+   * Receives the completed job's auto-modified ontology Turtle (fetched once per
+   * job), an error message if it could not be fetched, or null when there is none.
+   */
+  onAutoModifiedOntology?: (
+    result: { turtle: string } | { error: string } | null,
+  ) => void;
 }) {
   const { t } = useAppI18n();
   const apiClient = useApiClient();
@@ -248,6 +256,38 @@ export function GoldSetValidation({
   const [actionError, setActionError] = useState<string | null>(null);
   const [applying, setApplying] = useState(false);
   const [confirming, setConfirming] = useState(false);
+
+  // The presigned URL changes on every poll, so the ontology is fetched once per
+  // completed job, not once per URL.
+  const autoModifiedCallback = useRef(onAutoModifiedOntology);
+  autoModifiedCallback.current = onAutoModifiedOntology;
+  const autoModifiedUrl = useRef<string | undefined>(undefined);
+  autoModifiedUrl.current =
+    job?.status === "completed" ? job.downloads?.ontologyUrl : undefined;
+  const autoModifiedJob =
+    job?.status === "completed" && job.downloads?.ontologyUrl
+      ? job.jobId
+      : null;
+  useEffect(() => {
+    const notify = autoModifiedCallback.current;
+    if (!notify) return;
+    const url = autoModifiedUrl.current;
+    if (!autoModifiedJob || !url) {
+      notify(null);
+      return;
+    }
+    let cancelled = false;
+    fetchTurtleFromUrl(url)
+      .then((turtle) => {
+        if (!cancelled) autoModifiedCallback.current?.({ turtle });
+      })
+      .catch((e: Error) => {
+        if (!cancelled) autoModifiedCallback.current?.({ error: e.message });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoModifiedJob]);
 
   const load = useCallback(
     async (jobId: string) => {
@@ -499,7 +539,9 @@ export function GoldSetValidation({
                       loading={applying}
                       disabled={readOnly || !!job.applied}
                     >
-                      {job.applied ? t("Applied") : t("Apply fixed ontology")}
+                      {job.applied
+                        ? t("Applied")
+                        : t("Apply auto-modified ontology")}
                     </Button>
                   </SpaceBetween>
                 )
@@ -579,12 +621,12 @@ export function GoldSetValidation({
               job.downloads?.r2rmlBeforeUrl && (
                 <SpaceBetween size="xs">
                   <GoldSetFileDiff
-                    title={t("Ontology: original and fixed")}
+                    title={t("Ontology: original and auto-modified")}
                     beforeUrl={job.downloads.ontologyBeforeUrl}
                     afterUrl={job.downloads.ontologyUrl}
                   />
                   <GoldSetFileDiff
-                    title={t("R2RML: original and fixed")}
+                    title={t("R2RML: original and auto-modified")}
                     beforeUrl={job.downloads.r2rmlBeforeUrl}
                     afterUrl={job.downloads.r2rmlUrl}
                   />

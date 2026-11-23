@@ -423,7 +423,7 @@ def _markdown(gold: GoldSet, result: RunResult, diffs: dict) -> str:
             f"{'pass' if ra and ra.passed else 'fail'} | {_md(format_expected(q))} | {_md(format_generated(ra))} | "
             f"{_md(ra.reason if ra else '')} |"
         )
-    lines += ["", "The fixed ontology is in `fixed/`, with a triple-level diff of each file.", ""]
+    lines += ["", "The auto-modified ontology is in `fixed/`, with a triple-level diff of each file.", ""]
     return "\n".join(lines)
 
 

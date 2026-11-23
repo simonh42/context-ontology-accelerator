@@ -1728,6 +1728,11 @@ export const MESSAGES_JA = {
   "{error} The class list and graph won't update until the Turtle parses cleanly.":
     "{error} Turtle を正常に解析できるまで、クラス一覧とグラフは更新されません。",
   "Proposal graph": "提案グラフ",
+  "Auto-modified graph": "自動修正後のグラフ",
+  "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.":
+    "Validate via Gold Set が変更した後のオントロジーです。適用すると提案に反映されます。",
+  "Couldn't load the auto-modified ontology: {error}":
+    "自動修正後のオントロジーを読み込めませんでした: {error}",
   "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.":
     "クラスターは関連するクラスのまとまりで、紫色の破線矢印はサブクラス関係を表します。クラスをクリックすると詳細を確認でき、拡大するとリレーションシップ名が読めます。",
   "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.":
@@ -2535,7 +2540,7 @@ export const MESSAGES_JA = {
   "Enter 5 to 240": "5 から 240 を入力してください",
   "Confirm in scratch namespace": "スクラッチ名前空間で確認",
   Applied: "適用済み",
-  "Apply fixed ontology": "修正済みオントロジーを適用",
+  "Apply auto-modified ontology": "自動修正されたオントロジーを適用",
   "Train passed": "学習用の合格数",
   "Holdout passed": "ホールドアウトの合格数",
   "Triples changed": "変更されたトリプル",
@@ -2555,9 +2560,10 @@ export const MESSAGES_JA = {
   Pass: "合格",
   Fail: "不合格",
   Original: "元のファイル",
-  Fixed: "修正後",
-  "Ontology: original and fixed": "オントロジー: 元のファイルと修正後",
-  "R2RML: original and fixed": "R2RML: 元のファイルと修正後",
+  "Auto-modified": "自動修正後",
+  "Ontology: original and auto-modified":
+    "オントロジー: 元のファイルと自動修正後",
+  "R2RML: original and auto-modified": "R2RML: 元のファイルと自動修正後",
   "Side-by-side diff": "左右比較の差分",
   "No changes": "変更はありません",
   "{count} unchanged lines": "変更のない {count} 行",

@@ -90,6 +90,40 @@ export function proposalIsReadOnly(status: string): boolean {
   return _READ_ONLY_STATUSES.has(status);
 }
 
+/** React Flow nodes for a ``turtleToGraph`` result. */
+function toFlowNodes(
+  graph: ReturnType<typeof turtleToGraph> | null,
+): GraphNodeData[] {
+  if (!graph) return [];
+  return graph.nodes.map((n) => {
+    const data = n.data;
+    return {
+      id: n.id,
+      label:
+        typeof data.prefLabel === "string"
+          ? data.prefLabel
+          : (n.id.split(/[#/]/).pop() ?? n.id),
+      kind: nodeKindFromData(data),
+      uri: n.id,
+      attributes: toGraphAttributes(data.attributes),
+    };
+  });
+}
+
+/** React Flow edges for a ``turtleToGraph`` result. */
+function toFlowEdges(
+  graph: ReturnType<typeof turtleToGraph> | null,
+): GraphEdgeData[] {
+  if (!graph) return [];
+  return graph.edges.map((e) => ({
+    id: e.id,
+    source: e.source,
+    target: e.target,
+    label: e.label,
+    kind: edgeKindFromData(e.data),
+  }));
+}
+
 /**
  * Origin-based node kind for graph color coding, derived from a
  * ``turtleToGraph`` node's ``data``. Grounding is read from the parsed
@@ -761,35 +795,36 @@ export function ProposalDetailPage() {
     return () => window.clearTimeout(handle);
   }, [editedTurtle, t]);
 
-  const flowNodes: GraphNodeData[] = useMemo(() => {
-    if (!graphData) return [];
-    return graphData.nodes.map((n) => {
-      const data = n.data;
-      return {
-        id: n.id,
-        label:
-          typeof data.prefLabel === "string"
-            ? data.prefLabel
-            : (n.id.split(/[#/]/).pop() ?? n.id),
-        kind: nodeKindFromData(data),
-        uri: n.id,
-        attributes: toGraphAttributes(data.attributes),
-      };
-    });
-    // ``graphData`` is derived from ``editedTurtle`` upstream, so it is the only
-    // dependency (isGrounded already lives on each node's data).
-  }, [graphData]);
+  // ``graphData`` is derived from ``editedTurtle`` upstream, so it is the only
+  // dependency (isGrounded already lives on each node's data).
+  const flowNodes = useMemo(() => toFlowNodes(graphData), [graphData]);
+  const flowEdges = useMemo(() => toFlowEdges(graphData), [graphData]);
 
-  const flowEdges: GraphEdgeData[] = useMemo(() => {
-    if (!graphData) return [];
-    return graphData.edges.map((e) => ({
-      id: e.id,
-      source: e.source,
-      target: e.target,
-      label: e.label,
-      kind: edgeKindFromData(e.data),
-    }));
-  }, [graphData]);
+  // The ontology after the latest Validate via Gold Set run, shown beside the
+  // proposal graph until another run replaces it.
+  const [autoModified, setAutoModified] = useState<
+    { turtle: string } | { error: string } | null
+  >(null);
+  const autoModifiedGraph = useMemo(() => {
+    if (!autoModified || !("turtle" in autoModified)) return null;
+    try {
+      const g = turtleToGraph(autoModified.turtle);
+      return { nodes: toFlowNodes(g), edges: toFlowEdges(g), error: null };
+    } catch (e) {
+      return {
+        nodes: [],
+        edges: [],
+        error: e instanceof Error ? e.message : String(e),
+      };
+    }
+  }, [autoModified]);
+  const autoModifiedError =
+    autoModified && "error" in autoModified
+      ? autoModified.error
+      : (autoModifiedGraph?.error ?? null);
+  const autoModifiedClassCount = (autoModifiedGraph?.nodes ?? []).filter(
+    (n) => n.kind === "class" || n.kind === "grounded",
+  ).length;
 
   // Large proposed ontologies (100+ classes) are unreadable and slow to lay
   // out, so we skip the graph entirely and point users at the table / Turtle.
@@ -1361,6 +1396,7 @@ export function ProposalDetailPage() {
               onDialogDismiss={() => setGoldSetOpen(false)}
               readOnly={isReadOnly}
               onApplied={refresh}
+              onAutoModifiedOntology={setAutoModified}
             />
           )}
           {validation && (
@@ -1653,6 +1689,46 @@ export function ProposalDetailPage() {
                     edges={flowEdges}
                     layout="force"
                     onNodeSelect={(d) => setSelectedClass(d?.id ?? null)}
+                  />
+                </div>
+              )}
+            </ExpandableSection>
+          )}
+          {(autoModifiedError ||
+            (autoModifiedGraph && autoModifiedGraph.nodes.length > 0)) && (
+            <ExpandableSection
+              variant="container"
+              defaultExpanded
+              headerText={t("Auto-modified graph")}
+              headerDescription={t(
+                "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
+              )}
+            >
+              {autoModifiedError ? (
+                <Alert type="error">
+                  {t("Couldn't load the auto-modified ontology: {error}", {
+                    error: autoModifiedError,
+                  })}
+                </Alert>
+              ) : autoModifiedClassCount > MAX_GRAPH_CLASSES ? (
+                <Alert type="info">
+                  {t(
+                    "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
+                    {
+                      count: autoModifiedClassCount,
+                      maximum: MAX_GRAPH_CLASSES,
+                    },
+                  )}
+                </Alert>
+              ) : (
+                <div
+                  style={{ height: 560, position: "relative" }}
+                  data-testid="auto-modified-graph"
+                >
+                  <OntologyGraphFlow
+                    nodes={autoModifiedGraph?.nodes ?? []}
+                    edges={autoModifiedGraph?.edges ?? []}
+                    layout="force"
                   />
                 </div>
               )}

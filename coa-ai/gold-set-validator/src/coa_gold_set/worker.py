@@ -247,7 +247,7 @@ def run_confirm(namespace: str, proposal_id: str, job_id: str) -> None:
         jobs.update_job(namespace, job_id, {"confirmation": dict(state)})
 
     try:
-        save(status="running", phase="loading the fixed ontology")
+        save(status="running", phase="loading the auto-modified ontology")
         job = jobs.get_job(namespace, job_id) or {}
         # The same split as the validation run, so the confirmation's counts compare.
         gold = _job_gold_set(job, job_id)

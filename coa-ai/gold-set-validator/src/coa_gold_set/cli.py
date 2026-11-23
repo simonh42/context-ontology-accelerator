@@ -144,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
     print(
         f"train {len(result.before.train_passed)}->{len(result.after.train_passed)}/{result.n_train}, "
         f"holdout {len(result.before.holdout_passed)}->{len(result.after.holdout_passed)}/{n_h}. "
-        f"Fixed ontology: {out / 'fixed'}; report: {out / 'report.md'}"
+        f"Auto-modified ontology: {out / 'fixed'}; report: {out / 'report.md'}"
     )
     if args.confirm:
         fixed = out / "fixed"
