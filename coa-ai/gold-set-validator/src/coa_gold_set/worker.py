@@ -29,6 +29,7 @@ from typing import Any
 
 import boto3
 
+from .answers import format_generated
 from .gold_set import GoldSet
 from .logs import configure as configure_logs
 
@@ -194,6 +195,7 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
                 "passed_after": bool(a and a.passed),
                 "reason": (a.reason if a else "")[:500],
                 "sql": (a.sql if a else "")[:4000],
+                "generated": format_generated(a),
             }
         )
     update(

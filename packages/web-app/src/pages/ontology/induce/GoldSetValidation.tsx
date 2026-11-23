@@ -719,6 +719,11 @@ export function GoldSetValidation({
                     cell: (q) => expectedText(q, t),
                   },
                   {
+                    id: "generated",
+                    header: t("Generated"),
+                    cell: (q) => q.generated ?? "",
+                  },
+                  {
                     id: "before",
                     header: t("Before"),
                     cell: (q) => (

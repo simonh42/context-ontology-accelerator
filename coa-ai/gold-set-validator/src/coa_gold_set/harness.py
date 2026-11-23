@@ -33,6 +33,7 @@ from typing import Any
 from coa_common.constants import VOCAB_URI
 
 from . import kiro
+from .answers import format_expected, format_generated
 from .checker import HARNESS_ENV, render
 from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, tier1_findings
@@ -410,8 +411,8 @@ def _markdown(gold: GoldSet, result: RunResult, diffs: dict) -> str:
         "",
         "## Questions",
         "",
-        "| Id | Split | Before | After | After: verdict |",
-        "|---|---|---|---|---|",
+        "| Id | Split | Before | After | Expected | Generated | After: verdict |",
+        "|---|---|---|---|---|---|---|",
     ]
     before_by = {r.qid: r for r in b.evaluation.results}
     after_by = {r.qid: r for r in a.evaluation.results}
@@ -419,10 +420,16 @@ def _markdown(gold: GoldSet, result: RunResult, diffs: dict) -> str:
         rb, ra = before_by.get(q.id), after_by.get(q.id)
         lines.append(
             f"| {q.id} | {q.split.value} | {'pass' if rb and rb.passed else 'fail'} | "
-            f"{'pass' if ra and ra.passed else 'fail'} | {(ra.reason if ra else '').replace('|', '/')} |"
+            f"{'pass' if ra and ra.passed else 'fail'} | {_md(format_expected(q))} | {_md(format_generated(ra))} | "
+            f"{_md(ra.reason if ra else '')} |"
         )
     lines += ["", "The fixed ontology is in `fixed/`, with a triple-level diff of each file.", ""]
     return "\n".join(lines)
+
+
+def _md(text: str) -> str:
+    """Text safe inside a Markdown table cell."""
+    return text.replace("|", "/").replace("\n", " ")
 
 
 def _log(msg: str) -> None:

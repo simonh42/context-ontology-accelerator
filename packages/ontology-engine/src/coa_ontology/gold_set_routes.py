@@ -238,6 +238,7 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
                     "passedAfter": bool(q.get("passed_after")),
                     "reason": q.get("reason"),
                     "sql": q.get("sql"),
+                    "generated": q.get("generated"),
                 }
             )
             for q in job.get("questions") or []

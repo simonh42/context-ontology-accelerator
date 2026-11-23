@@ -56,6 +56,8 @@ const COMPLETED: GoldSetJob = {
       question: "Mean systolic by sex?",
       passedBefore: false,
       passedAfter: true,
+      expectedAnswer: "female, 121.8; male, 126.7",
+      generated: "female, 121.80; male, 126.70",
     },
   ],
   downloads: {
@@ -266,6 +268,7 @@ describe("GoldSetValidation", () => {
     renderPanel();
     expect(await screen.findByText("3 → 5 / 5")).toBeTruthy();
     expect(screen.getByText("Mean systolic by sex?")).toBeTruthy();
+    expect(screen.getByText("female, 121.80; male, 126.70")).toBeTruthy();
     expect(screen.getByText("+12 / −2")).toBeTruthy();
     expect(api.getGoldSetValidationJob.mock.calls[0].slice(1)).toEqual([
       "ns-1",

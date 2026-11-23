@@ -55,6 +55,7 @@ apply GetGoldSetValidationJob @examples([
                     passedAfter: true
                     reason: "number 1520 found"
                     sql: "SELECT count(*) FROM orders WHERE shipped_year = 2025"
+                    generated: "1520"
                 }
             ]
             triplesAdded: 24

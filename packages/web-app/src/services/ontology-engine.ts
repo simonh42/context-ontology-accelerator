@@ -1004,6 +1004,8 @@ export interface GoldSetQuestionResult {
   /** The gold answer as text (rows joined with "; "); absent for a refusal. */
   expectedAnswer?: string;
   tolerance?: number;
+  /** What the fixed ontology's answer returned, as text, or why it returned nothing. */
+  generated?: string;
 }
 
 export interface GoldSetConfirmation {

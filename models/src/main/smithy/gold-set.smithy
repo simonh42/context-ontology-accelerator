@@ -377,6 +377,9 @@ structure GoldSetQuestionResult {
 
     /// Allowed difference for numbers (0 when exact).
     tolerance: Double
+
+    /// What the fixed ontology's answer returned, as text, or why it returned nothing.
+    generated: String
 }
 
 /// Per-question verdicts of a gold set job.

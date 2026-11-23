@@ -246,6 +246,16 @@ class TestJobView:
             "passedAfter": True,
             "match": "exact",
         }
+
+    def test_question_shows_the_generated_answer(self, env: FakeJobs) -> None:
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {"status": "completed", "questions": [{"id": "q1", "split": "train", "generated": "15559"}]},
+        )
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["questions"][0]["generated"] == "15559"
         assert set(body["downloads"]) == {"ontologyUrl", "r2rmlUrl", "diffUrl", "reportUrl"}
 
     def test_completed_job_links_its_original_files_when_kept(self, env: FakeJobs) -> None:
