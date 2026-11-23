@@ -8,6 +8,9 @@
 
 ``evaluate`` answers every question once with the given ontology and prints the
 verdicts (no agent). ``validate`` runs the full loop and writes the fixed ontology.
+``ablate`` answers the gold set with degraded copies of the ontology (bare, labels,
+full) to show how much of the score the ontology itself earns. ``probe`` asks a model
+to identify a database from its schema alone, to test whether an obfuscation leaks.
 """
 
 from __future__ import annotations
@@ -55,6 +58,22 @@ def main(argv: list[str] | None = None) -> int:
     va.add_argument(
         "--confirm", type=Path, default=None, help="confirm.yaml: also confirm the result in a scratch namespace"
     )
+    ab = sub.add_parser("ablate", help="answer the gold set at each ontology level (bare, labels, full)")
+    _common(ab)
+    ab.add_argument("--levels", default="bare,labels,full", help="comma-separated; default: bare,labels,full")
+    ab.add_argument("--out", type=Path, default=None, help="write the result as JSON here")
+    pr = sub.add_parser("probe", help="ask a model to identify the database from its schema alone")
+    pr.add_argument("--target", required=True, type=Path, help="target database YAML")
+    pr.add_argument("--mapping", type=Path, default=None, help="secret mapping.json to score recovered names against")
+    pr.add_argument(
+        "--dataset-keyword",
+        action="append",
+        default=[],
+        help="lower-case fragment of the true dataset's name (repeatable), e.g. nhanes",
+    )
+    pr.add_argument("--model", default=None, help="Bedrock model id (default: Claude Sonnet 5)")
+    pr.add_argument("--sample-rows", type=int, default=5)
+    pr.add_argument("--out", type=Path, default=None, help="write the reply and score as JSON here")
     co = sub.add_parser("confirm", help="accept the ontology into a scratch namespace and ask the deployment")
     co.add_argument("--ontology", required=True, type=Path)
     co.add_argument("--r2rml", required=True, type=Path)
@@ -64,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-v", "--verbose", action="store_true", help="log at INFO to stderr")
     args = parser.parse_args(argv)
     configure_logs(verbose=args.verbose)
+
+    if args.command == "probe":
+        return _probe(args)
 
     gold = load_gold_set(args.gold_set)
     ontology = args.ontology.read_text(encoding="utf-8")
@@ -91,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
                 f"{evaluation.mapped_classes} mapped class(es)"
             )
         return 0 if not evaluation.parse_error else 1
+
+    if args.command == "ablate":
+        return _ablate(args, gold, ontology, r2rml, target)
 
     from .harness import Budget, Harness
 
@@ -132,6 +157,72 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0 if result.succeeded and rc == 0 else 1
     return 0 if result.succeeded else 1
+
+
+def _ablate(args, gold, ontology: str, r2rml: str, target) -> int:  # noqa: ANN001
+    """Answer the gold set at each ontology level and print the lift."""
+    from .ablation import Level, degrade, parse_levels
+
+    try:
+        levels = parse_levels(args.levels)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 2
+    evaluator = Evaluator(target, EmbeddingCache(args.cache), model_id=args.sql_model)
+    train = {q.id for q in gold.train}
+    holdout = {q.id for q in gold.holdout}
+    rows: dict[str, dict] = {}
+    for level in levels:
+        with contextlib.redirect_stdout(sys.stderr):
+            evaluation = evaluator.evaluate(degrade(ontology, r2rml, level), r2rml, gold.questions)
+        if evaluation.parse_error:
+            print(f"{level.value}: rejected: {evaluation.parse_error}", file=sys.stderr)
+            return 1
+        passed = set(evaluation.passed)
+        rows[level.value] = {
+            "train": len(passed & train),
+            "holdout": len(passed & holdout),
+            "passed": sorted(passed),
+            "evaluation": evaluation.to_dict(),
+        }
+        print(
+            f"{level.value:7} train {len(passed & train)}/{len(train)}  holdout {len(passed & holdout)}/{len(holdout)}",
+            flush=True,
+        )
+    if Level.bare.value in rows and Level.full.value in rows:
+        total = len(train) + len(holdout)
+        bare = rows["bare"]["train"] + rows["bare"]["holdout"]
+        full = rows["full"]["train"] + rows["full"]["holdout"]
+        print(f"lift of the full ontology over bare: {full - bare:+d} of {total} questions")
+    if args.out:
+        args.out.write_text(
+            json.dumps({"n_train": len(train), "n_holdout": len(holdout), "levels": rows}, indent=2, default=str),
+            encoding="utf-8",
+        )
+    return 0
+
+
+def _probe(args) -> int:  # noqa: ANN001
+    """Run the memorization probe and print how much of the original naming came back."""
+    from .probe import DEFAULT_MODEL, ask_model, read_tables, render_schema, score_probe
+
+    target = load_target(args.target)
+    views = read_tables(target, args.sample_rows)
+    reply, raw = ask_model(render_schema(views), model_id=args.model or DEFAULT_MODEL, region=target.region)
+    print(f"recognized dataset: {reply.get('recognized_dataset')} (confidence {reply.get('confidence')})")
+    print(f"evidence: {reply.get('evidence')}")
+    result: dict = {"reply": reply, "raw": raw}
+    if args.mapping:
+        mapping = json.loads(args.mapping.read_text(encoding="utf-8"))
+        scored = score_probe(reply, mapping, [k.lower() for k in args.dataset_keyword])
+        result["score"] = scored.to_dict()
+        print(
+            f"dataset named: {scored.dataset_named}; tables recovered {scored.tables_recovered}/{scored.tables_total}; "
+            f"columns recovered {scored.columns_recovered}/{scored.columns_total} ({scored.column_rate:.0%})"
+        )
+    if args.out:
+        args.out.write_text(json.dumps(result, indent=2, default=str), encoding="utf-8")
+    return 0
 
 
 def _confirm(config: Path, gold, ontology: str, r2rml: str, out: Path | None) -> int:  # noqa: ANN001

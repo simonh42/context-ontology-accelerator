@@ -195,3 +195,28 @@ hand. The step that added the scratch namespace records the original value
 
 **`DatabaseResumingException` delays.** An Aurora Serverless v2 cluster with a minimum
 of 0 ACU pauses when idle; the executor waits for it to resume (about 15 seconds).
+
+## Measuring how much the ontology contributes
+
+A score on a public dataset mixes what the ontology says with what the SQL-writing model already knows. Two commands separate them.
+
+```bash
+# Re-answer the gold set with degraded copies of one ontology.
+uv run coa-gold-set ablate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --target t.yaml \
+  --levels bare,labels,full --out ablation.json
+```
+
+| Level | What the SQL writer sees |
+| --- | --- |
+| `bare` | Physical table and column names as labels. No comments, alternative labels or value lists. The null baseline. |
+| `labels` | The ontology's labels and alternative labels, no descriptions or value lists. |
+| `full` | The ontology unchanged. |
+
+Only annotations are removed; classes, properties, domains, ranges and the R2RML are untouched. The report ends with the lift of `full` over `bare`.
+
+```bash
+# Ask a model to identify the database from its schema and sample rows alone.
+uv run coa-gold-set probe --target t.yaml --mapping mapping.json --dataset-keyword nhanes
+```
+
+`probe` shows the model the schema, row counts, per-column statistics and a few rows, with no ontology and no documents. It reports whether the model names the source dataset and, given the secret `mapping.json` of an obfuscation, how many original column names it recovers exactly. A high count means the obfuscation leaks and the control cannot test the ontology. Run it on the unobfuscated database as a positive control.
