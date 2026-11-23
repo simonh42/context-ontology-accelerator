@@ -168,6 +168,13 @@ class TestStart:
         # GOLD has 2 questions: 50% holds out 1 and the file's own split is ignored.
         assert (row["holdout_percent"], row["train_count"], row["holdout_count"]) == (50, 1, 1)
 
+    def test_a_zero_holdout_trains_on_every_question(self, env: FakeJobs) -> None:
+        resp = _start(env, holdoutPercent=0)
+        assert resp.status_code == 202, resp.text
+        row = env.rows[resp.json()["jobId"]]
+        # The file marks one question holdout; 0% overrides it.
+        assert (row["holdout_percent"], row["train_count"], row["holdout_count"]) == (0, 2, 0)
+
     def test_the_file_split_is_used_by_default(self, env: FakeJobs) -> None:
         row = env.rows[_start(env).json()["jobId"]]
         assert "holdout_percent" not in row

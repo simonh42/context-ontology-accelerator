@@ -43,7 +43,8 @@ export const goldSetJobStorageKey = (proposalId: string) =>
   `coa.goldSetJob.${proposalId}`;
 
 const HOLDOUT_FROM_FILE = "file";
-export const HOLDOUT_PERCENTS = [10, 20, 30, 40, 50];
+// 0 trains on every question: nothing measures whether the fix generalizes.
+export const HOLDOUT_PERCENTS = [0, 10, 20, 30, 40, 50];
 
 /** The API's `holdoutPercent` for a holdout choice; undefined keeps the file's split. */
 export function holdoutPercentOf(choice: string): number | undefined {
@@ -346,12 +347,19 @@ export function GoldSetValidation({
 
   const holdoutOptions = [
     { value: HOLDOUT_FROM_FILE, label: t("As marked in the file") },
-    ...HOLDOUT_PERCENTS.map((p) => ({
-      value: String(p),
-      label: t("{percent}% of the questions, chosen at random", {
-        percent: p,
-      }),
-    })),
+    ...HOLDOUT_PERCENTS.map((p) =>
+      p === 0
+        ? {
+            value: "0",
+            label: t("None (0%): every question is shown to the agent"),
+          }
+        : {
+            value: String(p),
+            label: t("{percent}% of the questions, chosen at random", {
+              percent: p,
+            }),
+          },
+    ),
   ];
   const sessions = Number(maxSessions);
   const minutes = Number(timeoutMinutes);
@@ -415,6 +423,13 @@ export function GoldSetValidation({
             description={t(
               "Questions kept from the agent, to measure whether the fix works on questions it never saw. A percentage draws a new random holdout for this run.",
             )}
+            warningText={
+              holdout === "0"
+                ? t(
+                    "With no holdout, nothing measures whether the fix works beyond these questions, so overfitting will not show.",
+                  )
+                : undefined
+            }
           >
             <Select
               selectedOption={
@@ -460,9 +475,11 @@ export function GoldSetValidation({
                 job.goldSetName,
                 job.holdoutPercent === undefined
                   ? t("holdout as marked in the file")
-                  : t("random {percent}% holdout", {
-                      percent: job.holdoutPercent,
-                    }),
+                  : job.holdoutPercent === 0
+                    ? t("no holdout")
+                    : t("random {percent}% holdout", {
+                        percent: job.holdoutPercent,
+                      }),
               ]
                 .filter(Boolean)
                 .join(" · ")}

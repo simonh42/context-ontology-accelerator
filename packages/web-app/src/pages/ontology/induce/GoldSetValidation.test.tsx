@@ -108,6 +108,7 @@ describe("holdoutPercentOf", () => {
   it("keeps the file's split by default and sends a chosen percentage", () => {
     expect(holdoutPercentOf("file")).toBeUndefined();
     expect(holdoutPercentOf("30")).toBe(30);
+    expect(holdoutPercentOf("0")).toBe(0);
   });
 });
 
@@ -226,6 +227,17 @@ describe("GoldSetValidation", () => {
     expect(
       await screen.findByText("nhanes-bp · random 30% holdout"),
     ).toBeTruthy();
+  });
+
+  it("says when a job ran with no holdout", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      holdoutPercent: 0,
+      holdoutCount: 0,
+    });
+    renderPanel();
+    expect(await screen.findByText("nhanes-bp · no holdout")).toBeTruthy();
   });
 
   it("offers the file's split and random percentages in the dialog", () => {

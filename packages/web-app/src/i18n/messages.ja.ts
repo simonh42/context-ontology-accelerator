@@ -2569,6 +2569,11 @@ export const MESSAGES_JA = {
     "質問の {percent}% (無作為に選択)",
   "holdout as marked in the file": "ホールドアウトはファイルの指定どおり",
   "random {percent}% holdout": "無作為に選んだ {percent}% のホールドアウト",
+  "no holdout": "ホールドアウトなし",
+  "None (0%): every question is shown to the agent":
+    "なし (0%): すべての質問をエージェントに見せます",
+  "With no holdout, nothing measures whether the fix works beyond these questions, so overfitting will not show.":
+    "ホールドアウトがないと、修正がこれらの質問以外にも効くかを測れないため、過学習は表に出ません。",
   // Induction: Build choice.
   Build: "構築方法",
   "How to build the ontology.": "オントロジーの構築方法です。",

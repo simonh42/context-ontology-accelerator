@@ -134,6 +134,12 @@ def test_session_rows_include_the_running_run_without_results() -> None:
     assert rows[1] == {"session": 2, "kind": "feedback", "status": "running", "started_at": "2026-11-23T18:32:00+00:00"}
 
 
+def test_job_gold_set_with_zero_holdout_trains_on_every_question() -> None:
+    with patch("coa_ontology.gold_set_jobs.get_text", return_value=GOLD_YAML):
+        gold = worker._job_gold_set({"gold_set_key": "k", "holdout_percent": 0}, "job-1")
+    assert (len(gold.train), len(gold.holdout)) == (10, 0)
+
+
 def test_resolve_dialect_asks_the_executor_for_the_one_mapped_source() -> None:
     r2rml = '<#TM> <urn:coa#datasourceId> "src-1" .'
     executor = MagicMock()
