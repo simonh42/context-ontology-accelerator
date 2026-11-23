@@ -27,6 +27,7 @@ from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator
 from .executors import Target
 from .gold_set import GoldQuestion
+from .grounding import doc_texts, evaluate_grounding, log_evidence, profile, read_schema, render_grounding
 from .sandbox import EmbeddingCache
 from .turtle_layout import split_subjects
 
@@ -56,6 +57,22 @@ def run_check(workspace: Path, harness: Path, only: list[str] | None = None) -> 
     return evaluation, render(evaluation, baseline, harness, ontology, r2rml, questions)
 
 
+def run_profile(harness: Path, table: str, columns: list[str]) -> int:
+    """Profile one mapped table of the ORIGINAL mapping (the agent cannot point it elsewhere)."""
+    config = json.loads((harness / "config.json").read_text(encoding="utf-8"))
+    schema = read_schema((harness / "original" / "r2rml.ttl").read_text("utf-8"))
+    target = Target.model_validate(config["target"])
+    try:
+        with (harness / "checker.log").open("a", encoding="utf-8") as log, contextlib.redirect_stdout(log):
+            text = profile(target, schema, table, columns or None)
+    except ValueError as e:
+        print(f"PROFILE REFUSED: {e}")
+        return 0
+    log_evidence(harness, {"kind": "profile", "table": table, "columns": columns, "text": text})
+    print(text, end="")
+    return 0
+
+
 def render(
     ev: Evaluation,
     baseline: set[str],
@@ -77,10 +94,26 @@ def render(
     original_onto = (harness / "original" / "ontology.ttl").read_text("utf-8")
     original_r2rml = (harness / "original" / "r2rml.ttl").read_text("utf-8")
     added = diff_turtle(original_onto, ontology).added_literals + diff_turtle(original_r2rml, r2rml).added_literals
-    leaks = find_leaks(added, questions)
+    docs = doc_texts(harness)
+    train = json.loads((harness / "train.json").read_text("utf-8"))
+    leaks = find_leaks(added, questions, "\n".join([original_onto, original_r2rml, *docs.values()]))
     if leaks:
         lines.append(f"ANSWER LEAKS ({len(leaks)}) — a candidate that writes gold answers or questions is rejected:")
         lines += [f"  - {lk.qid}: {lk.kind} {lk.value!r} in {lk.literal!r}" for lk in leaks[:20]]
+    # What the agent is shown here becomes material it may cite and draw terms from.
+    shown_rows = [" ".join(map(str, r.columns)) + " " + " ".join(map(str, row)) for r in ev.results for row in r.rows]
+    log_evidence(harness, {"kind": "check", "qids": [r.qid for r in ev.results], "text": "\n".join(shown_rows)})
+    lines += render_grounding(
+        evaluate_grounding(
+            harness,
+            original_onto,
+            original_r2rml,
+            ontology,
+            added,
+            [q["question"] for q in train],
+            {q["id"] for q in train},
+        )
+    )
     for name, text in (("ontology.ttl", ontology), ("r2rml.ttl", r2rml)):
         split = split_subjects(text)
         if split:
@@ -114,8 +147,12 @@ def render(
 def main(argv: list[str] | None = None) -> int:
     """Entry point for ``python -m coa_gold_set.checker``."""
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or args[0] != "check":
-        print("usage: python -m coa_gold_set.checker check [question-id ...]", file=sys.stderr)
+    if not args or args[0] not in ("check", "profile") or (args[0] == "profile" and len(args) < 2):
+        print(
+            "usage: python -m coa_gold_set.checker check [question-id ...]\n"
+            "       python -m coa_gold_set.checker profile <table> [column ...]",
+            file=sys.stderr,
+        )
         return 2
     harness = os.environ.get(HARNESS_ENV)
     if not harness:
@@ -124,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     from .logs import configure
 
     configure(Path(harness) / "checker.log")
+    if args[0] == "profile":
+        return run_profile(Path(harness), args[1], args[2:])
     evaluation, report = run_check(Path.cwd(), Path(harness), args[1:] or None)
     if evaluation.parse_error and not report:
         report = f"CANDIDATE REJECTED: {evaluation.parse_error}\n"

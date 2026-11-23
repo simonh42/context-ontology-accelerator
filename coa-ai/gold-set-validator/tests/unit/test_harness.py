@@ -19,13 +19,15 @@ class TestDocs:
         (src / "data.xpt").write_bytes(b"\0")
         (src / "link.md").symlink_to(src / "t01.md")
         h = Harness.__new__(Harness)
-        h.docs_dir, h.workspace = src, tmp_path / "ws"
+        h.docs_dir, h.workspace, h.harness_dir = src, tmp_path / "ws", tmp_path / "harness"
         h.workspace.mkdir()
         assert h._copy_docs() == 2
-        assert sorted(p.relative_to(h.workspace).as_posix() for p in h.workspace.rglob("*.*")) == [
-            "docs/sub/notes.txt",
-            "docs/t01.md",
-        ]
+        for root in (h.workspace, h.harness_dir):
+            # The harness keeps its own copy, which citations are checked against.
+            assert sorted(p.relative_to(root).as_posix() for p in root.rglob("*.*")) == [
+                "docs/sub/notes.txt",
+                "docs/t01.md",
+            ]
 
     def test_no_docs(self, tmp_path):
         h = Harness.__new__(Harness)

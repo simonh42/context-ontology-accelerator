@@ -39,6 +39,7 @@ from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, tier1_findings
 from .executors import Target
 from .gold_set import GoldSet
+from .grounding import DOCS_DIR, Grounding, evaluate_grounding
 from .prompts import AGENT_RULES, DOCS_SECTION, FEEDBACK, STALL_NUDGE, TASK
 from .sandbox import EmbeddingCache
 
@@ -68,11 +69,12 @@ class Verdict:
     new_findings: list[str]
     leaks: list[str]
     leak_literals: list[str] = field(default_factory=list)
+    grounding: Grounding = field(default_factory=Grounding)
 
     @property
     def clean(self) -> bool:
-        """Parses, adds no validation errors, leaks nothing."""
-        return not self.evaluation.parse_error and not self.new_findings and not self.leaks
+        """Parses, adds no validation errors, leaks nothing, and every edit is grounded and sourced."""
+        return not self.evaluation.parse_error and not self.new_findings and not self.leaks and self.grounding.clean
 
     def summary(self, n_train: int) -> str:
         """One line for the agent."""
@@ -86,6 +88,14 @@ class Verdict:
             # The agent's own added text, so it can find and reword it; never the question or its id.
             shown = "; ".join(repr(lit[:120]) for lit in self.leak_literals[:3])
             parts.append(f"text that overlaps gold content: {shown}")
+        if self.grounding.ungrounded:
+            terms = ", ".join(repr(t) for t, _ in self.grounding.ungrounded[:5])
+            parts.append(f"{len(self.grounding.ungrounded)} term(s) from outside knowledge — rejected: {terms}")
+        if self.grounding.unsourced:
+            subjects = ", ".join(s for s, _ in self.grounding.unsourced[:5])
+            parts.append(
+                f"{len(self.grounding.unsourced)} change(s) without a valid coa:evidence — rejected: {subjects}"
+            )
         return "; ".join(parts)
 
 
@@ -176,9 +186,12 @@ class Harness:
         count = 0
         for path in sorted(self.docs_dir.rglob("*")):
             if path.is_file() and not path.is_symlink() and path.suffix.lower() in DOC_SUFFIXES:
-                dest = target / path.relative_to(self.docs_dir)
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(path, dest)
+                for root in (target, self.harness_dir / DOCS_DIR):
+                    # The harness keeps its own copy: the agent can write workspace/docs,
+                    # so citations are checked against what it was given, not what it edited.
+                    dest = root / path.relative_to(self.docs_dir)
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, dest)
                 count += 1
         return count
 
@@ -197,6 +210,15 @@ class Harness:
         found = find_leaks(added, self.gold.questions, self._known_text())
         leaks = [f"{lk.qid}:{lk.kind}:{lk.value}" for lk in found]
         leak_literals = list(dict.fromkeys(lk.literal for lk in found))
+        grounding = evaluate_grounding(
+            self.harness_dir,
+            onto,
+            r2rml,
+            ontology_turtle,
+            added,
+            [q.question for q in self.gold.train],
+            {q.id for q in self.gold.train},
+        )
         return Verdict(
             ev,
             train_passed=sorted(passed - holdout_ids),
@@ -204,6 +226,7 @@ class Harness:
             new_findings=new,
             leaks=leaks,
             leak_literals=leak_literals,
+            grounding=grounding,
         )
 
     def _known_text(self) -> str:
@@ -389,6 +412,8 @@ def _verdict_json(v: Verdict) -> dict[str, Any]:
         "holdout_passed": v.holdout_passed,
         "new_findings": v.new_findings,
         "leaks": v.leaks,
+        "ungrounded_terms": [{"term": t, "literal": lit} for t, lit in v.grounding.ungrounded],
+        "unsourced_changes": [{"subject": sub, "why": why} for sub, why in v.grounding.unsourced],
         "parse_error": v.evaluation.parse_error,
         "results": v.evaluation.to_dict()["results"],
     }

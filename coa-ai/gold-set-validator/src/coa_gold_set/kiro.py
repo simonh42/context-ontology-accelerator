@@ -6,7 +6,7 @@
 Modelled on ``kiro_formalizer.py`` in the provably-correct chatbot sample. The
 agent is workspace-local and nothing is blanket-trusted: file reads and writes are
 auto-allowed only inside the workspace, and the only command it may run is the
-checker (an anchored regex). Anything else needs an approval that
+checker and its read-only data profile (anchored regexes). Anything else needs an approval that
 ``--no-interactive`` cannot give, so it is refused.
 
 kiro-cli authenticates with ``KIRO_API_KEY`` when set, otherwise with the login the
@@ -39,6 +39,7 @@ def agent_config(workspace: Path, checker_cmd: str, rules: str) -> dict:
     """The workspace-local agent definition."""
     ws = workspace.resolve()
     checker_re = f"^{re.escape(checker_cmd)} check( [A-Za-z0-9_-]{{1,64}}){{0,50}}$"
+    profile_re = f"^{re.escape(checker_cmd)} profile [A-Za-z0-9_]{{1,128}}( [A-Za-z0-9_]{{1,128}}){{0,60}}$"
     return {
         "name": AGENT_NAME,
         "description": "Fixes an ontology until the gold-set questions are answered correctly",
@@ -46,7 +47,7 @@ def agent_config(workspace: Path, checker_cmd: str, rules: str) -> dict:
         "tools": ["fs_read", "fs_write", "execute_bash"],
         "allowedTools": [],
         "toolsSettings": {
-            "execute_bash": {"allowedCommands": [checker_re], "denyByDefault": True},
+            "execute_bash": {"allowedCommands": [checker_re, profile_re], "denyByDefault": True},
             "fs_read": {"allowedPaths": [str(ws), f"{ws}/**"]},
             "fs_write": {"allowedPaths": [str(ws), f"{ws}/**"]},
         },
