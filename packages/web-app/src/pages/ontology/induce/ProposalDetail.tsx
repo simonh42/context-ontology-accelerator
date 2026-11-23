@@ -805,6 +805,9 @@ export function ProposalDetailPage() {
   const [autoModified, setAutoModified] = useState<
     { turtle: string } | { error: string } | null
   >(null);
+  const [autoModificationState, setAutoModificationState] = useState<
+    "before" | "after" | null
+  >(null);
   const autoModifiedGraph = useMemo(() => {
     if (!autoModified || !("turtle" in autoModified)) return null;
     try {
@@ -1397,6 +1400,7 @@ export function ProposalDetailPage() {
               readOnly={isReadOnly}
               onApplied={refresh}
               onAutoModifiedOntology={setAutoModified}
+              onAutoModificationState={setAutoModificationState}
             />
           )}
           {validation && (
@@ -1748,6 +1752,7 @@ export function ProposalDetailPage() {
               fullTurtle={editedTurtle}
               r2rmlTurtle={editedR2rml}
               isReadOnly={isReadOnly}
+              autoModification={autoModificationState ?? undefined}
               onEditEntity={handleEditEntity}
               groundingMatches={groundingMatches}
               pendingGroundingOverrides={pendingGroundingOverrides}

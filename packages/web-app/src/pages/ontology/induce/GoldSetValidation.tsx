@@ -241,6 +241,7 @@ export function GoldSetValidation({
   readOnly,
   onApplied,
   onAutoModifiedOntology,
+  onAutoModificationState,
 }: {
   namespaceId: string;
   proposalId: string;
@@ -255,6 +256,11 @@ export function GoldSetValidation({
   onAutoModifiedOntology?: (
     result: { turtle: string } | { error: string } | null,
   ) => void;
+  /**
+   * ``before`` while the latest completed job's result is not applied, ``after``
+   * once it is, null when no job with a result has finished.
+   */
+  onAutoModificationState?: (state: "before" | "after" | null) => void;
 }) {
   const { t } = useAppI18n();
   const apiClient = useApiClient();
@@ -302,6 +308,18 @@ export function GoldSetValidation({
       cancelled = true;
     };
   }, [autoModifiedJob]);
+
+  // Whether the proposal as saved is from before or after the latest result.
+  const stateCallback = useRef(onAutoModificationState);
+  stateCallback.current = onAutoModificationState;
+  const autoModificationState = autoModifiedJob
+    ? job?.applied
+      ? "after"
+      : "before"
+    : null;
+  useEffect(() => {
+    stateCallback.current?.(autoModificationState);
+  }, [autoModificationState]);
 
   const load = useCallback(
     async (jobId: string) => {

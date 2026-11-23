@@ -1729,6 +1729,12 @@ export const MESSAGES_JA = {
     "{error} Turtle を正常に解析できるまで、クラス一覧とグラフは更新されません。",
   "Proposal graph": "提案グラフ",
   "Auto-modified graph": "自動修正後のグラフ",
+  "Before auto-modification": "自動修正前",
+  "After auto-modification": "自動修正後",
+  "The proposal as saved. The Validate via Gold Set result is in the Auto-modified graph until you apply it. Select a class to view its relationships, attributes, and mappings.":
+    "保存されている提案です。Validate via Gold Set の結果は、適用するまで自動修正後のグラフに表示されます。クラスを選択すると、関係、属性、マッピングが表示されます。",
+  "Includes the applied Validate via Gold Set changes. Select a class to view its relationships, attributes, and mappings.":
+    "適用した Validate via Gold Set の変更を含みます。クラスを選択すると、関係、属性、マッピングが表示されます。",
   "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.":
     "Validate via Gold Set が変更した後のオントロジーです。適用すると提案に反映されます。",
   "Couldn't load the auto-modified ontology: {error}":

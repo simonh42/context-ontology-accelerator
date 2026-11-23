@@ -324,6 +324,47 @@ describe("GoldSetValidation", () => {
     expect(api.fetchTurtleFromUrl).toHaveBeenCalledWith("https://s3/o");
   });
 
+  it.each([
+    [false, "before"],
+    [true, "after"],
+  ])(
+    "reports applied=%s as %s auto-modification",
+    async (applied, state) => {
+      window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+      api.getGoldSetValidationJob.mockResolvedValue({ ...COMPLETED, applied });
+      api.fetchTurtleFromUrl.mockResolvedValue("");
+      const received = vi.fn();
+      render(
+        <GoldSetValidation
+          namespaceId="ns-1"
+          proposalId="p-1"
+          dialogOpen={false}
+          onDialogDismiss={() => {}}
+          readOnly={false}
+          onApplied={() => {}}
+          onAutoModificationState={received}
+        />,
+      );
+      await waitFor(() => expect(received).toHaveBeenLastCalledWith(state));
+    },
+  );
+
+  it("has no before/after while no job has a result", () => {
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModificationState={received}
+      />,
+    );
+    expect(received).toHaveBeenLastCalledWith(null);
+  });
+
   it("reports an auto-modified ontology that cannot be fetched", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);

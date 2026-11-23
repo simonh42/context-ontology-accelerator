@@ -238,6 +238,12 @@ interface Props {
   fullTurtle?: string | null;
   r2rmlTurtle?: string | null;
   isReadOnly: boolean;
+  /**
+   * Which ontology version the pane shows relative to Validate via Gold Set:
+   * ``before`` (a result exists but is not applied) or ``after`` (it was applied).
+   * Omitted when no run has finished, so there is only one version.
+   */
+  autoModification?: "before" | "after";
   onEditEntity: (entity: TurtleEntity, index: number) => void;
   /** Called when the user saves edits to a class's Turtle in the side panel. */
   onUpdateEntityTurtle?: (entity: TurtleEntity, updatedBody: string) => void;
@@ -263,6 +269,7 @@ export function ProposalEntitiesPanel({
   fullTurtle,
   r2rmlTurtle,
   isReadOnly,
+  autoModification,
   onEditEntity,
   onUpdateEntityTurtle,
   onUpdateTurtle,
@@ -395,9 +402,26 @@ export function ProposalEntitiesPanel({
         defaultExpanded
         headerText={t("Proposed classes")}
         headerCounter={t("({count} classes)", { count: groups.length })}
-        headerDescription={t(
-          "Select a class to view its relationships, attributes, and mappings.",
-        )}
+        headerInfo={
+          autoModification === "before" ? (
+            <Badge color="grey">{t("Before auto-modification")}</Badge>
+          ) : autoModification === "after" ? (
+            <Badge color="blue">{t("After auto-modification")}</Badge>
+          ) : undefined
+        }
+        headerDescription={
+          autoModification === "before"
+            ? t(
+                "The proposal as saved. The Validate via Gold Set result is in the Auto-modified graph until you apply it. Select a class to view its relationships, attributes, and mappings.",
+              )
+            : autoModification === "after"
+              ? t(
+                  "Includes the applied Validate via Gold Set changes. Select a class to view its relationships, attributes, and mappings.",
+                )
+              : t(
+                  "Select a class to view its relationships, attributes, and mappings.",
+                )
+        }
         headerActions={
           !isReadOnly ? (
             <Button
