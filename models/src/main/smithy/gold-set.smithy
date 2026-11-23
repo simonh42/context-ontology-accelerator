@@ -350,6 +350,17 @@ structure GoldSetQuestionResult {
 
     /// The SQL the fixed ontology's answer ran.
     sql: String
+
+    /// How the answer is scored: `exact`, `number`, `set`, `rows` or `refusal`.
+    match: String
+
+    /// The expected answer from the gold set, as text: a value, a list joined
+    /// with `, `, or rows joined with `; `. Absent for a `refusal` question,
+    /// whose expected outcome is that the question is declined.
+    expectedAnswer: String
+
+    /// Allowed difference for numbers (0 when exact).
+    tolerance: Double
 }
 
 /// Per-question verdicts of a gold set job.

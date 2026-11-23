@@ -232,7 +232,13 @@ class TestJobView:
         job_id = _complete(env)
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
         assert body["status"] == "completed"
-        assert body["questions"][0] == {"id": "q1", "split": "train", "passedBefore": False, "passedAfter": True}
+        assert body["questions"][0] == {
+            "id": "q1",
+            "split": "train",
+            "passedBefore": False,
+            "passedAfter": True,
+            "match": "exact",
+        }
         assert set(body["downloads"]) == {"ontologyUrl", "r2rmlUrl", "diffUrl", "reportUrl"}
 
     def test_completed_job_links_its_original_files_when_kept(self, env: FakeJobs) -> None:
@@ -244,6 +250,43 @@ class TestJobView:
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
         assert body["downloads"]["ontologyBeforeUrl"].endswith(f"/jobs/{job_id}/before/ontology.ttl")
         assert body["downloads"]["r2rmlBeforeUrl"].endswith(f"/jobs/{job_id}/before/r2rml.ttl")
+
+    def test_questions_carry_their_expected_answers_from_the_gold_set(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        key = gold_set_jobs.upload_key(NS, PID, UPLOAD)
+        env.objects[key] = (
+            "name: g\nquestions:\n"
+            "  - {id: q1, question: 'n?', answer: 2137, match: number}\n"
+            "  - {id: q2, question: 'm?', answer: [[female, 121.8], [male, 126.7]], match: rows, tolerance: 0.1}\n"
+            "  - {id: r1, question: 'x?', match: refusal, split: holdout}\n"
+        )
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {"status": "completed", "questions": [{"id": i, "split": "train"} for i in ("q1", "q2", "r1", "gone")]},
+        )
+        qs = {
+            q["id"]: q
+            for q in env.client.get(
+                f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}
+            ).json()["questions"]
+        }
+        assert (qs["q1"]["expectedAnswer"], qs["q1"]["match"]) == ("2137", "number")
+        assert "tolerance" not in qs["q1"]
+        assert (qs["q2"]["expectedAnswer"], qs["q2"]["tolerance"]) == ("female, 121.8; male, 126.7", 0.1)
+        assert qs["r1"]["match"] == "refusal" and "expectedAnswer" not in qs["r1"]
+        assert "expectedAnswer" not in qs["gone"]  # not in the file: shown without one
+
+    def test_an_unreadable_gold_set_leaves_the_questions_without_answers(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _complete(env)
+        env.objects[gold_set_jobs.upload_key(NS, PID, UPLOAD)] = "questions: [unclosed"
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS})
+        assert body.status_code == 200
+        assert "expectedAnswer" not in body.json()["questions"][0]
 
     def test_a_job_of_another_proposal_is_not_found(self, env: FakeJobs) -> None:
         job_id = _complete(env)

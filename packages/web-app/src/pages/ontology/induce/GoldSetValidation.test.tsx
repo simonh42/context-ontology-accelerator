@@ -7,6 +7,7 @@ import type { GoldSetJob } from "../../../services/ontology-engine";
 import {
   GoldSetValidation,
   goldSetJobIsActive,
+  expectedText,
   goldSetJobStorageKey,
   holdoutPercentOf,
   passCount,
@@ -103,6 +104,32 @@ describe("holdoutPercentOf", () => {
   it("keeps the file's split by default and sends a chosen percentage", () => {
     expect(holdoutPercentOf("file")).toBeUndefined();
     expect(holdoutPercentOf("30")).toBe(30);
+  });
+});
+
+describe("expectedText", () => {
+  const base = {
+    id: "q",
+    split: "train" as const,
+    passedBefore: false,
+    passedAfter: false,
+  };
+  it("shows the answer, its tolerance, or that it should be declined", () => {
+    expect(
+      expectedText({ ...base, match: "number", expectedAnswer: "2137" }),
+    ).toBe("2137");
+    expect(
+      expectedText({
+        ...base,
+        match: "rows",
+        expectedAnswer: "female, 121.8; male, 126.7",
+        tolerance: 0.1,
+      }),
+    ).toBe("female, 121.8; male, 126.7 (± 0.1)");
+    expect(expectedText({ ...base, match: "refusal" })).toBe(
+      "Should be declined",
+    );
+    expect(expectedText(base)).toBe("");
   });
 });
 

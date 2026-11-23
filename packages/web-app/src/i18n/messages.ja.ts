@@ -2577,6 +2577,9 @@ export const MESSAGES_JA = {
   "Grounds tables against the selected ontologies and keeps the descriptions, synonyms and keys the source scan recorded, AI-generated ones included.":
     "テーブルを選択したオントロジーにグラウンディングし、ソースのスキャンで記録された説明・同義語・キーを (AI が生成したものも含めて) 使います。",
   "Minimal (no AI)": "最小構成 (AI なし)",
+  Expected: "期待される回答",
+  "Should be declined": "回答を断るべき質問",
+  "{answer} (± {tolerance})": "{answer} (± {tolerance})",
   "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Validate via Gold Set to fill in the meaning.":
     "テーブルごとに 1 つのクラス、列ごとに 1 つのプロパティを、データベースの名前のまま作成します。ソースまたはデータスチュワードが提供したメタデータだけを使い、グラウンディング、AI が書いた説明、AI が推定したキー、モデルの呼び出しはありません。内容を確認するか、「ゴールドセットで検証」で意味を補ってください。",
 } as const;

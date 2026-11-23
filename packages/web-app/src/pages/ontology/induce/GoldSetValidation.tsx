@@ -28,8 +28,10 @@ import {
   startGoldSetValidation,
   type GoldSetJob,
   type GoldSetJobStatus,
+  type GoldSetQuestionResult,
 } from "../../../services/ontology-engine";
-import { useAppI18n } from "../../../i18n/LocaleProvider";
+import { useAppI18n, type AppTranslate } from "../../../i18n/LocaleProvider";
+import { formatEnglishMessage } from "../../../i18n/appMessages";
 
 const POLL_MS = 5000;
 const TERMINAL: GoldSetJobStatus[] = ["completed", "failed"];
@@ -44,6 +46,21 @@ export const HOLDOUT_PERCENTS = [10, 20, 30, 40, 50];
 /** The API's `holdoutPercent` for a holdout choice; undefined keeps the file's split. */
 export function holdoutPercentOf(choice: string): number | undefined {
   return choice === HOLDOUT_FROM_FILE ? undefined : Number(choice);
+}
+
+/** The expected answer as shown: the value with its tolerance, or that it should be declined. */
+export function expectedText(
+  q: GoldSetQuestionResult,
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  if (q.match === "refusal") return t("Should be declined");
+  if (q.expectedAnswer === undefined) return "";
+  return q.tolerance
+    ? t("{answer} (± {tolerance})", {
+        answer: q.expectedAnswer,
+        tolerance: q.tolerance,
+      })
+    : q.expectedAnswer;
 }
 
 /** Whether the page should keep polling this job. */
@@ -566,6 +583,11 @@ export function GoldSetValidation({
                     id: "question",
                     header: t("Question"),
                     cell: (q) => q.question ?? "",
+                  },
+                  {
+                    id: "expected",
+                    header: t("Expected"),
+                    cell: (q) => expectedText(q, t),
                   },
                   {
                     id: "before",

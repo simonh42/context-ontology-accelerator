@@ -983,6 +983,11 @@ export interface GoldSetQuestionResult {
   passedAfter: boolean;
   reason?: string;
   sql?: string;
+  /** `exact` | `number` | `set` | `rows` | `refusal`. */
+  match?: string;
+  /** The gold answer as text (rows joined with "; "); absent for a refusal. */
+  expectedAnswer?: string;
+  tolerance?: number;
 }
 
 export interface GoldSetConfirmation {

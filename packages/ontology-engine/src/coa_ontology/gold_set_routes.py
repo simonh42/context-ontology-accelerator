@@ -156,8 +156,45 @@ def start_gold_set_validation(proposal_id: str, body: StartGoldSetRequest, names
     return {"jobId": job_id, "proposalId": proposal_id, "status": "pending", "createdAt": jobs.now()}
 
 
+def _show_answer(answer: Any) -> str:
+    """A gold answer as text: rows joined with ``; ``, cells and set members with ``, ``."""
+    if isinstance(answer, list):
+        if answer and all(isinstance(r, list) for r in answer):
+            return "; ".join(", ".join(str(c) for c in r) for r in answer)
+        return ", ".join(str(c) for c in answer)
+    return str(answer)
+
+
+def expected_answers(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Each question's ``match``, ``expectedAnswer`` and ``tolerance``, read from the job's gold set.
+
+    Read from the uploaded file rather than stored on the job, so jobs run before
+    this field existed show it too. A missing or unreadable file shows none.
+    """
+    if not job.get("questions") or not job.get("gold_set_key"):
+        return {}
+    try:
+        data = yaml.safe_load(jobs.get_text(job["gold_set_key"]) or "") or {}
+    except Exception:  # noqa: BLE001 — the view stays useful without the answers
+        _log.warning("could not read the gold set of job %s", job.get("job_id"), exc_info=True)
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for q in data.get("questions") or []:
+        if not isinstance(q, dict) or "id" not in q:
+            continue
+        match = str(q.get("match") or "exact")
+        entry: dict[str, Any] = {"match": match}
+        if match != "refusal" and q.get("answer") is not None:
+            entry["expectedAnswer"] = _show_answer(q["answer"])
+        if q.get("tolerance"):
+            entry["tolerance"] = float(q["tolerance"])
+        out[str(q["id"])] = entry
+    return out
+
+
 def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
     """The job in its wire shape (camelCase, per the Smithy model)."""
+    expected = expected_answers(job)
     out: dict[str, Any] = {
         "jobId": job["job_id"],
         "proposalId": job["proposal_id"],
@@ -189,6 +226,7 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
         "questions": [
             _compact(
                 {
+                    **expected.get(str(q.get("id")), {}),
                     "id": q.get("id"),
                     "split": q.get("split"),
                     "question": q.get("question"),
