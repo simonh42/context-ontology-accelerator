@@ -140,7 +140,48 @@ class TestGoldSetYaml:
         assert e.value.status_code == 422
 
 
+class TestHoldoutSplit:
+    @pytest.mark.parametrize(
+        ("n", "percent", "expected"),
+        [(100, 30, 30), (7, 30, 2), (5, 10, 1), (5, 50, 3), (2, 80, 1), (10, 0, 0), (1, 50, 0)],
+    )
+    def test_size_rounds_half_up_and_keeps_a_train_question(self, n: int, percent: int, expected: int) -> None:
+        from coa_ontology.gold_set_jobs import holdout_size
+
+        assert holdout_size(n, percent) == expected
+
+    def test_choice_is_reproducible_from_the_seed_and_differs_between_jobs(self) -> None:
+        from coa_ontology.gold_set_jobs import choose_holdout
+
+        ids = [f"q{i}" for i in range(100)]
+        first = choose_holdout(ids, 30, seed="job-a")
+        assert len(first) == 30 and first <= set(ids)
+        assert choose_holdout(list(reversed(ids)), 30, seed="job-a") == first  # order-independent
+        assert choose_holdout(ids, 30, seed="job-b") != first
+
+
 class TestStart:
+    def test_a_random_holdout_is_counted_and_stored(self, env: FakeJobs) -> None:
+        resp = _start(env, holdoutPercent=50)
+        assert resp.status_code == 202, resp.text
+        row = env.rows[resp.json()["jobId"]]
+        # GOLD has 2 questions: 50% holds out 1 and the file's own split is ignored.
+        assert (row["holdout_percent"], row["train_count"], row["holdout_count"]) == (50, 1, 1)
+
+    def test_the_file_split_is_used_by_default(self, env: FakeJobs) -> None:
+        row = env.rows[_start(env).json()["jobId"]]
+        assert "holdout_percent" not in row
+        assert (row["train_count"], row["holdout_count"]) == (1, 1)
+
+    @pytest.mark.parametrize("percent", [-1, 81])
+    def test_refuses_an_out_of_range_holdout(self, env: FakeJobs, percent: int) -> None:
+        assert _start(env, holdoutPercent=percent).status_code == 422
+
+    def test_job_view_reports_the_holdout_percent(self, env: FakeJobs) -> None:
+        job_id = _start(env, holdoutPercent=20).json()["jobId"]
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["holdoutPercent"] == 20
+
     def test_stores_the_job_and_launches_the_task(self, env: FakeJobs) -> None:
         resp = _start(env, maxSessions=2, timeoutMinutes=30)
         assert resp.status_code == 202, resp.text

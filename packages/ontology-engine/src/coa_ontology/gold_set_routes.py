@@ -41,6 +41,7 @@ class StartGoldSetRequest(BaseModel):
     upload_id: str = Field(alias="uploadId")
     max_sessions: int = Field(default=4, ge=1, le=10, alias="maxSessions")
     timeout_minutes: int = Field(default=60, ge=5, le=240, alias="timeoutMinutes")
+    holdout_percent: int | None = Field(default=None, ge=0, le=80, alias="holdoutPercent")
 
 
 def _proposal(proposal_id: str, namespace: str) -> dict[str, Any]:
@@ -64,8 +65,12 @@ def _job(proposal_id: str, job_id: str, namespace: str) -> dict[str, Any]:
     return job
 
 
-def check_gold_set_yaml(text: str) -> tuple[str, int, int]:
-    """Light structural check of a gold set: ``(name, train, holdout)``; the worker validates fully."""
+def check_gold_set_yaml(text: str, holdout_percent: int | None = None) -> tuple[str, int, int]:
+    """Light structural check of a gold set: ``(name, train, holdout)``; the worker validates fully.
+
+    With ``holdout_percent`` the counts are those of the random split the worker will draw,
+    and the file's own ``split`` values are ignored.
+    """
     try:
         data = yaml.safe_load(text)
     except yaml.YAMLError as e:
@@ -82,6 +87,10 @@ def check_gold_set_yaml(text: str) -> tuple[str, int, int]:
             raise HTTPException(422, f"Duplicate question id {q['id']!r}")
         ids.add(q["id"])
         holdout += q.get("split") == "holdout"
+    if holdout_percent is not None:
+        if len(ids) < 2 and holdout_percent > 0:
+            raise HTTPException(422, "A random holdout needs at least two questions")
+        holdout = jobs.holdout_size(len(ids), holdout_percent)
     train = len(ids) - holdout
     if train == 0:
         raise HTTPException(422, "A gold set needs at least one train question")
@@ -113,7 +122,7 @@ def start_gold_set_validation(proposal_id: str, body: StartGoldSetRequest, names
         raise HTTPException(400, "No uploaded gold set found for this uploadId; PUT it to the upload URL first")
     if size > jobs.MAX_GOLD_SET_BYTES:
         raise HTTPException(422, f"The gold set is larger than {jobs.MAX_GOLD_SET_BYTES} bytes")
-    name, n_train, n_holdout = check_gold_set_yaml(jobs.get_text(key) or "")
+    name, n_train, n_holdout = check_gold_set_yaml(jobs.get_text(key) or "", body.holdout_percent)
 
     job_id = str(uuid.uuid4())
     record = {
@@ -129,6 +138,8 @@ def start_gold_set_validation(proposal_id: str, body: StartGoldSetRequest, names
         "timeout_minutes": body.timeout_minutes,
         "applied": False,
     }
+    if body.holdout_percent is not None:
+        record["holdout_percent"] = body.holdout_percent
     jobs.create_job(namespace, job_id, record)
     try:
         task_arn = jobs.launch_task("validate", namespace, proposal_id, job_id)
@@ -156,6 +167,7 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
         "phase": job.get("phase"),
         "error": job.get("error"),
         "goldSetName": job.get("gold_set_name"),
+        "holdoutPercent": _int(job.get("holdout_percent")),
         "trainCount": _int(job.get("train_count")),
         "holdoutCount": _int(job.get("holdout_count")),
         "trainPassedBefore": _int(job.get("train_passed_before")),

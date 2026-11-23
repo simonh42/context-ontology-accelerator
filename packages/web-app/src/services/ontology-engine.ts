@@ -1001,6 +1001,8 @@ export interface GoldSetJob {
   phase?: string;
   error?: string;
   goldSetName?: string;
+  /** Set when the job drew a random holdout; absent when it used the file's split. */
+  holdoutPercent?: number;
   trainCount?: number;
   holdoutCount?: number;
   trainPassedBefore?: number;
@@ -1036,7 +1038,12 @@ export async function startGoldSetValidation(
   namespace: string,
   proposalId: string,
   goldSetYaml: string,
-  opts: { maxSessions: number; timeoutMinutes: number },
+  opts: {
+    maxSessions: number;
+    timeoutMinutes: number;
+    /** Hold out this percentage at random; omit to use the file's `split`. */
+    holdoutPercent?: number;
+  },
 ): Promise<GoldSetJob> {
   const base = goldSetBase(namespace, proposalId);
   const { uploadId, putUrl } = await apiClient.post<{
@@ -1048,6 +1055,9 @@ export async function startGoldSetValidation(
     uploadId,
     maxSessions: opts.maxSessions,
     timeoutMinutes: opts.timeoutMinutes,
+    ...(opts.holdoutPercent !== undefined && {
+      holdoutPercent: opts.holdoutPercent,
+    }),
     clientToken: uploadId,
   });
 }

@@ -2561,4 +2561,12 @@ export const MESSAGES_JA = {
   "Side-by-side diff": "左右比較の差分",
   "No changes": "変更はありません",
   "{count} unchanged lines": "変更のない {count} 行",
+  "Holdout questions": "ホールドアウトの質問",
+  "Questions kept from the agent, to measure whether the fix works on questions it never saw. A percentage draws a new random holdout for this run.":
+    "エージェントに見せない質問です。修正が見たことのない質問にも効くかを測ります。割合を選ぶと、この実行用に新しいホールドアウトを無作為に選びます。",
+  "As marked in the file": "ファイルの指定どおり",
+  "{percent}% of the questions, chosen at random":
+    "質問の {percent}% (無作為に選択)",
+  "holdout as marked in the file": "ホールドアウトはファイルの指定どおり",
+  "random {percent}% holdout": "無作為に選んだ {percent}% のホールドアウト",
 } as const;

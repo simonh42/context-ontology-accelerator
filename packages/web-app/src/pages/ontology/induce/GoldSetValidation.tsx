@@ -13,6 +13,7 @@ import Input from "@cloudscape-design/components/input";
 import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Link from "@cloudscape-design/components/link";
 import Modal from "@cloudscape-design/components/modal";
+import Select from "@cloudscape-design/components/select";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import StatusIndicator from "@cloudscape-design/components/status-indicator";
 import Table from "@cloudscape-design/components/table";
@@ -36,6 +37,14 @@ const TERMINAL: GoldSetJobStatus[] = ["completed", "failed"];
 /** Remembers the last job per proposal, so a reload keeps showing (and polling) it. */
 export const goldSetJobStorageKey = (proposalId: string) =>
   `coa.goldSetJob.${proposalId}`;
+
+const HOLDOUT_FROM_FILE = "file";
+export const HOLDOUT_PERCENTS = [10, 20, 30, 40, 50];
+
+/** The API's `holdoutPercent` for a holdout choice; undefined keeps the file's split. */
+export function holdoutPercentOf(choice: string): number | undefined {
+  return choice === HOLDOUT_FROM_FILE ? undefined : Number(choice);
+}
 
 /** Whether the page should keep polling this job. */
 export function goldSetJobIsActive(job: GoldSetJob | null): boolean {
@@ -146,6 +155,7 @@ export function GoldSetValidation({
   const [files, setFiles] = useState<File[]>([]);
   const [maxSessions, setMaxSessions] = useState("4");
   const [timeoutMinutes, setTimeoutMinutes] = useState("60");
+  const [holdout, setHoldout] = useState<string>(HOLDOUT_FROM_FILE);
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
   const [job, setJob] = useState<GoldSetJob | null>(null);
@@ -198,6 +208,7 @@ export function GoldSetValidation({
         {
           maxSessions: Number(maxSessions),
           timeoutMinutes: Number(timeoutMinutes),
+          holdoutPercent: holdoutPercentOf(holdout),
         },
       );
       window.localStorage.setItem(
@@ -248,6 +259,15 @@ export function GoldSetValidation({
     }
   }
 
+  const holdoutOptions = [
+    { value: HOLDOUT_FROM_FILE, label: t("As marked in the file") },
+    ...HOLDOUT_PERCENTS.map((p) => ({
+      value: String(p),
+      label: t("{percent}% of the questions, chosen at random", {
+        percent: p,
+      }),
+    })),
+  ];
   const sessions = Number(maxSessions);
   const minutes = Number(timeoutMinutes);
   const sessionsInvalid =
@@ -306,6 +326,23 @@ export function GoldSetValidation({
             />
           </FormField>
           <FormField
+            label={t("Holdout questions")}
+            description={t(
+              "Questions kept from the agent, to measure whether the fix works on questions it never saw. A percentage draws a new random holdout for this run.",
+            )}
+          >
+            <Select
+              selectedOption={
+                holdoutOptions.find((o) => o.value === holdout) ??
+                holdoutOptions[0]
+              }
+              onChange={({ detail }) =>
+                setHoldout(detail.selectedOption.value ?? HOLDOUT_FROM_FILE)
+              }
+              options={holdoutOptions}
+            />
+          </FormField>
+          <FormField
             label={t("Agent sessions (at most)")}
             errorText={sessionsInvalid ? t("Enter 1 to 10") : undefined}
           >
@@ -334,7 +371,16 @@ export function GoldSetValidation({
           header={
             <Header
               variant="h2"
-              description={job.goldSetName}
+              description={[
+                job.goldSetName,
+                job.holdoutPercent === undefined
+                  ? t("holdout as marked in the file")
+                  : t("random {percent}% holdout", {
+                      percent: job.holdoutPercent,
+                    }),
+              ]
+                .filter(Boolean)
+                .join(" · ")}
               actions={
                 job.status === "completed" && (
                   <SpaceBetween direction="horizontal" size="xs">

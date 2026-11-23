@@ -90,6 +90,29 @@ def test_the_credential_process_ignores_its_own_profile(monkeypatch, capsys) -> 
     assert json.loads(capsys.readouterr().out) == {"Version": 1}
 
 
+GOLD_YAML = "name: g\nquestions:\n" + "".join(
+    f"  - {{id: q{i}, question: 'Q{i}?', answer: {i}, match: number, split: {'holdout' if i < 2 else 'train'}}}\n"
+    for i in range(10)
+)
+
+
+def test_job_gold_set_keeps_the_file_split_without_a_percent() -> None:
+    with patch("coa_ontology.gold_set_jobs.get_text", return_value=GOLD_YAML):
+        gold = worker._job_gold_set({"gold_set_key": "k"}, "job-1")
+    assert [q.id for q in gold.holdout] == ["q0", "q1"]
+
+
+def test_job_gold_set_redraws_the_split_as_the_api_counted_it() -> None:
+    from coa_ontology.gold_set_jobs import choose_holdout
+
+    with patch("coa_ontology.gold_set_jobs.get_text", return_value=GOLD_YAML):
+        gold = worker._job_gold_set({"gold_set_key": "k", "holdout_percent": 30}, "job-1")
+    held = {q.id for q in gold.holdout}
+    assert held == choose_holdout([f"q{i}" for i in range(10)], 30, seed="job-1")
+    assert (len(gold.train), len(gold.holdout)) == (7, 3)
+    assert {q.id for q in gold.questions} == {f"q{i}" for i in range(10)}
+
+
 def test_resolve_dialect_asks_the_executor_for_the_one_mapped_source() -> None:
     r2rml = '<#TM> <urn:coa#datasourceId> "src-1" .'
     executor = MagicMock()

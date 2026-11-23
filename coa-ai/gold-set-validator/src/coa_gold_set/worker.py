@@ -112,7 +112,7 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
     update = lambda fields: jobs.update_job(namespace, job_id, fields)  # noqa: E731
     update({"status": "running", "phase": "loading the proposal and gold set"})
 
-    gold = GoldSet.model_validate(_yaml(jobs.get_text(job["gold_set_key"]) or ""))
+    gold = _job_gold_set(job, job_id)
     proposal = dynamo_store.get_proposal_by_id(proposal_id, namespace=namespace)
     if not proposal:
         raise RuntimeError("the proposal no longer exists")
@@ -240,7 +240,8 @@ def run_confirm(namespace: str, proposal_id: str, job_id: str) -> None:
     try:
         save(status="running", phase="loading the fixed ontology")
         job = jobs.get_job(namespace, job_id) or {}
-        gold = GoldSet.model_validate(_yaml(jobs.get_text(job["gold_set_key"]) or ""))
+        # The same split as the validation run, so the confirmation's counts compare.
+        gold = _job_gold_set(job, job_id)
         onto = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "ontology")) or ""
         r2rml = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "r2rml")) or ""
         token_dir = Path(tempfile.mkdtemp(prefix="gold-set-token-"))
@@ -280,6 +281,21 @@ def run_confirm(namespace: str, proposal_id: str, job_id: str) -> None:
             delete_caller_token(secret_arn)
         except Exception:  # noqa: BLE001 — the secret holds a short-lived token; logged
             traceback.print_exc()
+
+
+def _job_gold_set(job: dict[str, Any], job_id: str) -> GoldSet:
+    """The job's gold set, re-split at random when it was started with ``holdout_percent``."""
+    from coa_ontology import gold_set_jobs as jobs
+
+    from .gold_set import Split
+
+    gold = GoldSet.model_validate(_yaml(jobs.get_text(job["gold_set_key"]) or ""))
+    percent = job.get("holdout_percent")
+    if percent is None:
+        return gold
+    held = jobs.choose_holdout([q.id for q in gold.questions], int(percent), seed=job_id)
+    questions = [q.model_copy(update={"split": Split.holdout if q.id in held else Split.train}) for q in gold.questions]
+    return gold.model_copy(update={"questions": questions})
 
 
 def _yaml(text: str) -> dict[str, Any]:

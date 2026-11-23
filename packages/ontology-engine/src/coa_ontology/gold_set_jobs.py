@@ -104,6 +104,23 @@ def put_text(key: str, text: str, content_type: str) -> None:
     )
 
 
+# ── Holdout split ───────────────────────────────────────────────────────
+
+
+def holdout_size(n_questions: int, percent: int) -> int:
+    """Questions to hold out for ``percent``: rounded half up, leaving at least one train question."""
+    return max(0, min(n_questions - 1, (n_questions * percent + 50) // 100))
+
+
+def choose_holdout(question_ids: list[str], percent: int, seed: str) -> set[str]:
+    """The ids held out for a job: a random draw, reproducible from ``seed`` (the job id)."""
+    import random
+
+    ids = sorted(question_ids)
+    random.Random(seed).shuffle(ids)
+    return set(ids[: holdout_size(len(ids), percent)])
+
+
 # ── Job rows ────────────────────────────────────────────────────────────
 
 

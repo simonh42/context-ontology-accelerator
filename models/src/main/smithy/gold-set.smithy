@@ -77,6 +77,12 @@ operation StartGoldSetValidation {
         @range(min: 5, max: 240)
         timeoutMinutes: Integer
 
+        /// Percentage of the questions to hold out from the agent, chosen at
+        /// random for this job; the `split` marked in the file is then ignored.
+        /// Omitted: use the file's `split`. At least one question stays in train.
+        @range(min: 0, max: 80)
+        holdoutPercent: Integer
+
         /// Optional idempotency token. A retry with the same token and the same
         /// parameters within 24 hours returns the original job.
         @idempotencyToken
@@ -151,6 +157,10 @@ operation GetGoldSetValidationJob {
 
         /// Gold set name.
         goldSetName: String
+
+        /// The `holdoutPercent` the job was started with; absent when it used
+        /// the file's split. Each question's `split` shows where it landed.
+        holdoutPercent: Integer
 
         /// Train questions (shown to the agent).
         trainCount: Integer

@@ -139,7 +139,10 @@ A proposal page has a **Validate via Gold Set** button (structured, editable
 proposals). It takes the gold set YAML, the most agent sessions and a time limit,
 and shows the job's phase, before/after counts per split, each agent session, a
 per-question table, and downloads of the fixed ontology, R2RML, diff and report.
-**Apply fixed ontology** saves the result as the proposal's next revision through
+**Holdout questions** either keeps each question's `split` from the file or holds
+out 10-50% of the questions at random (`holdoutPercent`), drawn per job and
+reproducible from the job id, so repeated runs measure the train/holdout gap over
+several splits. **Apply fixed ontology** saves the result as the proposal's next revision through
 the same path as **Save changes**. **Confirm in scratch namespace** runs the
 end-to-end confirmation (see the README) as the person who clicked it.
 

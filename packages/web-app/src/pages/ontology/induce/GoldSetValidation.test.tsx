@@ -8,6 +8,7 @@ import {
   GoldSetValidation,
   goldSetJobIsActive,
   goldSetJobStorageKey,
+  holdoutPercentOf,
   passCount,
 } from "./GoldSetValidation";
 
@@ -98,6 +99,13 @@ describe("goldSetJobIsActive", () => {
   });
 });
 
+describe("holdoutPercentOf", () => {
+  it("keeps the file's split by default and sends a chosen percentage", () => {
+    expect(holdoutPercentOf("file")).toBeUndefined();
+    expect(holdoutPercentOf("30")).toBe(30);
+  });
+});
+
 describe("passCount", () => {
   it("shows before, after and total, with a dash for a phase not reached", () => {
     expect(passCount(3, 5, 5)).toBe("3 → 5 / 5");
@@ -106,6 +114,33 @@ describe("passCount", () => {
 });
 
 describe("GoldSetValidation", () => {
+  it("says how the holdout was chosen", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      holdoutPercent: 30,
+    });
+    renderPanel();
+    expect(
+      await screen.findByText("nhanes-bp · random 30% holdout"),
+    ).toBeTruthy();
+  });
+
+  it("offers the file's split and random percentages in the dialog", () => {
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+      />,
+    );
+    expect(screen.getByText("Holdout questions")).toBeTruthy();
+    expect(screen.getByText("As marked in the file")).toBeTruthy();
+  });
+
   it("shows nothing without a job", () => {
     renderPanel();
     expect(screen.queryByText("Apply fixed ontology")).toBeNull();
