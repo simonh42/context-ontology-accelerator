@@ -29,6 +29,8 @@ import {
   type GoldSetJob,
   type GoldSetJobStatus,
   type GoldSetQuestionResult,
+  type GoldSetSession,
+  type GoldSetSessionStatus,
 } from "../../../services/ontology-engine";
 import { useAppI18n, type AppTranslate } from "../../../i18n/LocaleProvider";
 import { formatEnglishMessage } from "../../../i18n/appMessages";
@@ -46,6 +48,72 @@ export const HOLDOUT_PERCENTS = [10, 20, 30, 40, 50];
 /** The API's `holdoutPercent` for a holdout choice; undefined keeps the file's split. */
 export function holdoutPercentOf(choice: string): number | undefined {
   return choice === HOLDOUT_FROM_FILE ? undefined : Number(choice);
+}
+
+export const SESSION_STATUS_TYPE: Record<
+  GoldSetSessionStatus,
+  "loading" | "in-progress" | "success" | "warning" | "error" | "stopped"
+> = {
+  running: "loading",
+  checking: "in-progress",
+  done: "success",
+  stalled: "warning",
+  timed_out: "warning",
+  failed: "error",
+  stopped: "stopped",
+};
+
+export function sessionStatusText(
+  status: GoldSetSessionStatus,
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  switch (status) {
+    case "running":
+      return t("Running");
+    case "checking":
+      return t("Checking its changes");
+    case "done":
+      return t("Done");
+    case "stalled":
+      return t("Went silent");
+    case "timed_out":
+      return t("Timed out");
+    case "failed":
+      return t("Failed");
+    case "stopped":
+      return t("Stopped");
+  }
+}
+
+export function sessionKindText(
+  kind: string | undefined,
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  if (kind === "feedback") return t("Resumed with feedback");
+  if (kind === "nudge") return t("Resumed after going silent");
+  if (kind === "start") return t("First run");
+  return "–";
+}
+
+/** A run's duration: final once it ended, live (from `startedAt`) while kiro-cli runs. */
+export function sessionSeconds(
+  s: GoldSetSession,
+  now: number,
+): number | undefined {
+  if (s.seconds !== undefined) return s.seconds;
+  if (s.status !== "running" || !s.startedAt) return undefined;
+  return Math.max(0, Math.round((now - Date.parse(s.startedAt)) / 1000));
+}
+
+/** "42s", "3m 05s", "1h 02m". */
+export function formatDuration(seconds: number | undefined): string {
+  if (seconds === undefined) return "–";
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  if (h) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m) return `${m}m ${String(s).padStart(2, "0")}s`;
+  return `${s}s`;
 }
 
 /** The expected answer as shown: the value with its tolerance, or that it should be declined. */
@@ -532,16 +600,65 @@ export function GoldSetValidation({
                     : conf.phase)}
               </Alert>
             )}
-            {!!job.sessions?.length && (
+            {(!!job.sessions?.length || job.status === "running") && (
               <Table
                 variant="embedded"
-                header={<Header variant="h3">{t("Agent sessions")}</Header>}
-                items={job.sessions}
+                header={
+                  <Header
+                    variant="h3"
+                    counter={
+                      job.sessions?.length
+                        ? `(${job.sessions.length})`
+                        : undefined
+                    }
+                  >
+                    {t("kiro-cli runs")}
+                  </Header>
+                }
+                items={job.sessions ?? []}
+                wrapLines
+                empty={
+                  <Box textAlign="center" color="text-body-secondary">
+                    {t(
+                      "kiro-cli has not started yet: the harness checks the input ontology on every question first.",
+                    )}
+                  </Box>
+                }
                 columnDefinitions={[
                   {
                     id: "session",
                     header: "#",
                     cell: (s) => s.session ?? "",
+                  },
+                  {
+                    id: "kind",
+                    header: t("Run"),
+                    cell: (s) => sessionKindText(s.kind, t),
+                  },
+                  {
+                    id: "status",
+                    header: t("Status"),
+                    cell: (s) => {
+                      const st = s.status ?? "done";
+                      return (
+                        <StatusIndicator type={SESSION_STATUS_TYPE[st]}>
+                          {sessionStatusText(st, t)}
+                        </StatusIndicator>
+                      );
+                    },
+                  },
+                  {
+                    id: "started",
+                    header: t("Started"),
+                    cell: (s) =>
+                      s.startedAt
+                        ? new Date(s.startedAt).toLocaleTimeString()
+                        : "–",
+                  },
+                  {
+                    id: "duration",
+                    header: t("Duration"),
+                    cell: (s) => formatDuration(sessionSeconds(s, Date.now())),
                   },
                   {
                     id: "train",
@@ -554,14 +671,9 @@ export function GoldSetValidation({
                     cell: (s) => s.holdoutPassed ?? "–",
                   },
                   {
-                    id: "seconds",
-                    header: t("Seconds"),
-                    cell: (s) => s.seconds ?? "–",
-                  },
-                  {
                     id: "summary",
                     header: t("Summary"),
-                    cell: (s) => s.summary,
+                    cell: (s) => s.summary ?? "",
                   },
                 ]}
               />

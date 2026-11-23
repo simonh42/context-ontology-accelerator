@@ -2580,6 +2580,20 @@ export const MESSAGES_JA = {
   Expected: "期待される回答",
   "Should be declined": "回答を断るべき質問",
   "{answer} (± {tolerance})": "{answer} (± {tolerance})",
+  // Validate via Gold Set: one row per kiro-cli run.
+  "kiro-cli runs": "kiro-cli の実行",
+  "kiro-cli has not started yet: the harness checks the input ontology on every question first.":
+    "kiro-cli はまだ開始していません。先にハーネスが入力オントロジーをすべての質問で確認しています。",
+  Run: "実行",
+  Started: "開始時刻",
+  Running: "実行中",
+  "Checking its changes": "変更を確認中",
+  Done: "完了",
+  "Went silent": "応答が止まった",
+  Stopped: "停止",
+  "First run": "最初の実行",
+  "Resumed with feedback": "フィードバック付きで再開",
+  "Resumed after going silent": "応答停止後に再開",
   "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Validate via Gold Set to fill in the meaning.":
     "テーブルごとに 1 つのクラス、列ごとに 1 つのプロパティを、データベースの名前のまま作成します。ソースまたはデータスチュワードが提供したメタデータだけを使い、グラウンディング、AI が書いた説明、AI が推定したキー、モデルの呼び出しはありません。内容を確認するか、「ゴールドセットで検証」で意味を補ってください。",
 } as const;

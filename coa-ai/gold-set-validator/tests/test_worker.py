@@ -113,6 +113,27 @@ def test_job_gold_set_redraws_the_split_as_the_api_counted_it() -> None:
     assert {q.id for q in gold.questions} == {f"q{i}" for i in range(10)}
 
 
+def test_session_rows_include_the_running_run_without_results() -> None:
+    rows = worker._session_rows(
+        [
+            {
+                "session": 1,
+                "kind": "start",
+                "status": "done",
+                "rc": 0,
+                "seconds": 90,
+                "summary": "2/2 questions pass",
+                "train_passed": ["q1", "q2"],
+                "holdout_passed": ["h1"],
+                "started_at": "2026-11-23T18:30:00+00:00",
+            },
+            {"session": 2, "kind": "feedback", "status": "running", "started_at": "2026-11-23T18:32:00+00:00"},
+        ]
+    )
+    assert rows[0]["train_passed"] == 2 and rows[0]["holdout_passed"] == 1 and rows[0]["status"] == "done"
+    assert rows[1] == {"session": 2, "kind": "feedback", "status": "running", "started_at": "2026-11-23T18:32:00+00:00"}
+
+
 def test_resolve_dialect_asks_the_executor_for_the_one_mapped_source() -> None:
     r2rml = '<#TM> <urn:coa#datasourceId> "src-1" .'
     executor = MagicMock()

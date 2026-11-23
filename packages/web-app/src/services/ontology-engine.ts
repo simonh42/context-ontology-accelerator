@@ -967,9 +967,25 @@ export async function uploadOntologyFile(
 
 export type GoldSetJobStatus = "pending" | "running" | "completed" | "failed";
 
+/** How a kiro-cli run of a gold set job stands (see the Smithy GoldSetSession). */
+export type GoldSetSessionStatus =
+  | "running"
+  | "checking"
+  | "done"
+  | "stalled"
+  | "timed_out"
+  | "failed"
+  | "stopped";
+
+/** One kiro-cli run; listed from the moment it starts, results set once checked. */
 export interface GoldSetSession {
   session?: number;
-  summary: string;
+  /** `start`, `feedback` (resumed with the verdict) or `nudge` (resumed after going silent). */
+  kind?: string;
+  status?: GoldSetSessionStatus;
+  startedAt?: string;
+  exitCode?: number;
+  summary?: string;
   trainPassed?: number;
   holdoutPassed?: number;
   seconds?: number;

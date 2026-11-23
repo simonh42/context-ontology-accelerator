@@ -48,3 +48,62 @@ class TestAgentSandbox:
     def test_v2_engine_and_no_interactive(self):
         argv = kiro.kiro_command("go", resume=True, model=None)
         assert argv[1:4] == ["--v2", "chat", "--no-interactive"] and argv[-2:] == ["--resume", "go"]
+
+
+class TestSessionRows:
+    """A row per kiro-cli run: reported when it starts, completed when it has been checked."""
+
+    def _harness(self, tmp_path, verdicts):
+        from types import SimpleNamespace
+
+        from coa_gold_set.harness import Budget, Verdict
+
+        h = Harness.__new__(Harness)
+        h.budget = Budget(max_sessions=3, total_seconds=3600)
+        h.out = tmp_path
+        h.harness_dir = tmp_path / "harness"
+        h.workspace = tmp_path / "ws"
+        h.harness_dir.mkdir()
+        h.workspace.mkdir()
+        (h.workspace / "ontology.ttl").write_text("o")
+        (h.workspace / "r2rml.ttl").write_text("r")
+        h.kiro_model = None
+        h.gold = SimpleNamespace(train=["q1", "q2"], holdout=["h1"])
+        ok = SimpleNamespace(parse_error=None)
+        queue = [Verdict(ok, t, hd, [], []) for t, hd in verdicts]
+        h.before = Verdict(ok, [], [], [], [])
+        h.verify = lambda onto, r2rml: queue.pop(0)
+        h._train_report = lambda *a: "report"
+        self.snapshots = []
+        h.on_progress = lambda snap: self.snapshots.append((snap["phase"], [dict(s) for s in snap["sessions"]]))
+        return h
+
+    def test_rows_appear_at_start_and_end_with_status(self, tmp_path, monkeypatch):
+        h = self._harness(tmp_path, [(["q1"], []), (["q1", "q2"], ["h1"])])
+        rcs = iter([kiro.STALLED_RC, 0])
+        seen_at_start = []
+
+        def run_session(*args, **kwargs):
+            # The row for this run is already reported, as running, when kiro-cli starts.
+            seen_at_start.append((kwargs["resume"], self.snapshots[-1][1][-1]["status"]))
+            return next(rcs)
+
+        monkeypatch.setattr(kiro, "run_session", run_session)
+        best, sessions = h._agent_loop((h.before, "o", "r"), n_train=2)
+
+        assert seen_at_start == [(False, "running"), (True, "running")]
+        assert [(s["session"], s["kind"], s["status"], s["rc"]) for s in sessions] == [
+            (1, "start", "stalled", kiro.STALLED_RC),
+            (2, "nudge", "done", 0),
+        ]
+        assert sessions[1]["train_passed"] == ["q1", "q2"] and "started_at" in sessions[1]
+        phases = [p for p, _ in self.snapshots]
+        assert phases.count("checking the agent's changes") == 2
+        assert best[0].train_passed == ["q1", "q2"]
+
+    def test_a_failed_exit_and_a_feedback_resume(self, tmp_path, monkeypatch):
+        h = self._harness(tmp_path, [([], []), (["q1", "q2"], [])])
+        rcs = iter([1, 0])
+        monkeypatch.setattr(kiro, "run_session", lambda *a, **k: next(rcs))
+        _, sessions = h._agent_loop((h.before, "o", "r"), n_train=2)
+        assert [(s["kind"], s["status"]) for s in sessions] == [("start", "failed"), ("feedback", "done")]

@@ -297,24 +297,40 @@ enum GoldSetJobStatus {
 }
 
 /// One agent session of a gold set job.
+/// One kiro-cli run of a gold set job. A row appears when the run starts; the
+/// results fields are set once the harness has checked what it changed.
 structure GoldSetSession {
     /// 1-based session number.
     @required
     session: Integer
 
+    /// Why the run started: `start` (the first run), `feedback` (resumed with
+    /// the harness's verdict on the train questions) or `nudge` (resumed after
+    /// the previous run went silent).
+    kind: String
+
+    /// `running` (kiro-cli is working), `checking` (the harness is scoring its
+    /// changes), `done`, `stalled` (stopped for going silent), `timed_out`
+    /// (stopped at the time limit), `failed` (kiro-cli exited with an error) or
+    /// `stopped` (the job ended while the run was open).
+    status: String
+
+    /// When the run started (ISO 8601).
+    startedAt: String
+
+    /// kiro-cli's exit code (-9 timed out, -14 stalled).
+    exitCode: Integer
+
     /// The harness's own verdict on the candidate after the session.
-    @required
     summary: String
 
     /// Train questions the candidate answered correctly.
-    @required
     trainPassed: Integer
 
     /// Holdout questions the candidate answered correctly.
-    @required
     holdoutPassed: Integer
 
-    /// Session duration in seconds.
+    /// Run duration in seconds (kiro-cli only, not the check after it).
     seconds: Integer
 }
 

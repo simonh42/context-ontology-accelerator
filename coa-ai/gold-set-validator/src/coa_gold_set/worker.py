@@ -71,16 +71,23 @@ def _secret_value(arn: str) -> str:
 
 
 def _session_rows(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    return [
-        {
+    """One row per kiro-cli run, including the one still running (no results yet)."""
+    rows = []
+    for s in sessions:
+        finished = "train_passed" in s
+        row = {
             "session": s["session"],
-            "summary": s["summary"],
-            "train_passed": len(s.get("train_passed", [])),
-            "holdout_passed": len(s.get("holdout_passed", [])),
+            "kind": s.get("kind"),
+            "status": s.get("status", "done"),
+            "started_at": s.get("started_at"),
+            "rc": s.get("rc"),
             "seconds": s.get("seconds"),
+            "summary": s.get("summary"),
+            "train_passed": len(s["train_passed"]) if finished else None,
+            "holdout_passed": len(s["holdout_passed"]) if finished else None,
         }
-        for s in sessions
-    ]
+        rows.append({k: v for k, v in row.items() if v is not None})
+    return rows
 
 
 def _resolve_dialect(target: Any, namespace: str, r2rml: str) -> str:

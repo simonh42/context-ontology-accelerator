@@ -8,8 +8,12 @@ import {
   GoldSetValidation,
   goldSetJobIsActive,
   expectedText,
+  formatDuration,
   goldSetJobStorageKey,
   holdoutPercentOf,
+  sessionKindText,
+  sessionSeconds,
+  sessionStatusText,
   passCount,
 } from "./GoldSetValidation";
 
@@ -130,6 +134,77 @@ describe("expectedText", () => {
       "Should be declined",
     );
     expect(expectedText(base)).toBe("");
+  });
+});
+
+describe("kiro-cli run rows", () => {
+  it("counts a running run's time live and a finished run's time as final", () => {
+    const now = Date.parse("2026-11-23T18:35:30Z");
+    expect(
+      sessionSeconds(
+        { status: "running", startedAt: "2026-11-23T18:32:00Z" },
+        now,
+      ),
+    ).toBe(210);
+    expect(sessionSeconds({ status: "done", seconds: 61 }, now)).toBe(61);
+    expect(sessionSeconds({ status: "checking" }, now)).toBeUndefined();
+  });
+
+  it("formats durations and names statuses and run kinds", () => {
+    expect(formatDuration(42)).toBe("42s");
+    expect(formatDuration(185)).toBe("3m 05s");
+    expect(formatDuration(3720)).toBe("1h 02m");
+    expect(formatDuration(undefined)).toBe("–");
+    expect(sessionStatusText("timed_out")).toBe("Timed out");
+    expect(sessionKindText("nudge")).toBe("Resumed after going silent");
+    expect(sessionKindText(undefined)).toBe("–");
+  });
+
+  it("says kiro-cli has not started while the input is still being checked", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      status: "running",
+      questions: [],
+      downloads: undefined,
+      sessions: [],
+    });
+    renderPanel();
+    expect(
+      await screen.findByText(/kiro-cli has not started yet/),
+    ).toBeTruthy();
+  });
+
+  it("lists a row per run, the running one included", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      status: "running",
+      questions: [],
+      downloads: undefined,
+      sessions: [
+        {
+          session: 1,
+          kind: "start",
+          status: "done",
+          seconds: 61,
+          summary: "80/90 questions pass",
+          trainPassed: 80,
+          holdoutPassed: 8,
+        },
+        {
+          session: 2,
+          kind: "feedback",
+          status: "running",
+          startedAt: new Date().toISOString(),
+        },
+      ],
+    });
+    renderPanel();
+    expect(await screen.findByText("kiro-cli runs")).toBeTruthy();
+    expect(screen.getByText("80/90 questions pass")).toBeTruthy();
+    expect(screen.getByText("Resumed with feedback")).toBeTruthy();
+    expect(screen.getByText("Running")).toBeTruthy();
   });
 });
 

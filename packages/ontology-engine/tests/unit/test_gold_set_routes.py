@@ -288,6 +288,48 @@ class TestJobView:
         assert body.status_code == 200
         assert "expectedAnswer" not in body.json()["questions"][0]
 
+    def test_runs_are_listed_with_status_and_an_open_run_of_an_ended_job_is_stopped(self, env: FakeJobs) -> None:
+        job_id = _start(env).json()["jobId"]
+        runs = [
+            {
+                "session": 1,
+                "kind": "start",
+                "status": "done",
+                "rc": 0,
+                "seconds": 61,
+                "summary": "s",
+                "train_passed": 1,
+                "holdout_passed": 0,
+                "started_at": "2026-11-23T18:30:00+00:00",
+            },
+            {"session": 2, "kind": "feedback", "status": "running", "started_at": "2026-11-23T18:32:00+00:00"},
+            {"session": 3, "summary": "old row", "train_passed": 1, "holdout_passed": 0},
+        ]
+        env.update_job(NS, job_id, {"status": "running", "sessions": runs})
+        url = f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}"
+        live = env.client.get(url, params={"namespace": NS}).json()["sessions"]
+        assert live[0] == {
+            "session": 1,
+            "kind": "start",
+            "status": "done",
+            "startedAt": "2026-11-23T18:30:00+00:00",
+            "exitCode": 0,
+            "summary": "s",
+            "trainPassed": 1,
+            "holdoutPassed": 0,
+            "seconds": 61,
+        }
+        assert live[1] == {
+            "session": 2,
+            "kind": "feedback",
+            "status": "running",
+            "startedAt": "2026-11-23T18:32:00+00:00",
+        }
+        assert live[2]["status"] == "done"  # rows from before statuses were kept
+        env.update_job(NS, job_id, {"status": "failed"})
+        ended = env.client.get(url, params={"namespace": NS}).json()["sessions"]
+        assert ended[1]["status"] == "stopped"
+
     def test_a_job_of_another_proposal_is_not_found(self, env: FakeJobs) -> None:
         job_id = _complete(env)
         env.rows[job_id]["proposal_id"] = "other"

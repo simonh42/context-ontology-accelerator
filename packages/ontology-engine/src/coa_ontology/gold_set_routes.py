@@ -215,7 +215,11 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
             _compact(
                 {
                     "session": _int(s.get("session")),
-                    "summary": s.get("summary", ""),
+                    "kind": s.get("kind"),
+                    "status": _session_status(s, job),
+                    "startedAt": s.get("started_at"),
+                    "exitCode": _int(s.get("rc")),
+                    "summary": s.get("summary"),
                     "trainPassed": _int(s.get("train_passed")),
                     "holdoutPassed": _int(s.get("holdout_passed")),
                     "seconds": _int(s.get("seconds")),
@@ -282,6 +286,14 @@ def _sweep_confirmation(job: dict[str, Any], namespace: str) -> dict[str, Any] |
         _log.exception("could not mark the stale confirmation of job %s", job.get("job_id"))
     job["confirmation"] = conf
     return conf
+
+
+def _session_status(session: dict[str, Any], job: dict[str, Any]) -> str:
+    """A run's status; one still open when its job has ended was cut off (``stopped``)."""
+    status = str(session.get("status") or "done")  # rows from before statuses were kept
+    if status in ("running", "checking") and job.get("status") in _TERMINAL:
+        return "stopped"
+    return status
 
 
 def _compact(d: dict[str, Any]) -> dict[str, Any]:

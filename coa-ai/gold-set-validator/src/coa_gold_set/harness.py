@@ -26,6 +26,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,8 @@ from .prompts import AGENT_RULES, DOCS_SECTION, FEEDBACK, STALL_NUDGE, TASK
 from .sandbox import EmbeddingCache
 
 MIN_SESSION_SECS = 120.0
+# How a kiro-cli run ended, by exit code; any other non-zero code is "failed".
+_SESSION_END = {0: "done", kiro.TIMED_OUT_RC: "timed_out", kiro.STALLED_RC: "stalled"}
 DOC_SUFFIXES = {".md", ".txt", ".csv", ".json", ".yaml", ".yml", ".ttl", ".html", ".htm"}
 
 
@@ -276,6 +279,9 @@ class Harness:
         message = "Complete the task described in TASK.md in this directory."
         sessions: list[dict[str, Any]] = []
         attempt = stalls = 0
+        # Why each run starts: the first one, a resume with the harness's feedback,
+        # or a resume nudging a run that went silent.
+        run_kind = "start"
         transcript = self.harness_dir / "transcript.log"
         while attempt < self.budget.max_sessions:
             remaining = deadline - time.monotonic()
@@ -283,29 +289,37 @@ class Harness:
                 _log(f"{remaining:.0f}s left, not starting another session")
                 break
             started = time.monotonic()
+            resume = bool(sessions)  # before this run's row is added
+            # A row per kiro-cli run, reported when it starts and updated as it ends.
+            row: dict[str, Any] = {
+                "session": len(sessions) + 1,
+                "kind": run_kind,
+                "status": "running",
+                "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            }
+            sessions.append(row)
+            self._progress("agent working", best=best[0], sessions=sessions)
             rc = kiro.run_session(
                 self.workspace,
                 message,
-                resume=bool(sessions),
+                resume=resume,
                 timeout=max(remaining, 1.0),
                 idle_timeout=self.budget.idle_seconds,
                 transcript=transcript,
                 env=env,
                 model=self.kiro_model,
             )
+            row.update(status="checking", rc=rc, seconds=round(time.monotonic() - started))
+            self._progress("checking the agent's changes", best=best[0], sessions=sessions)
             onto = (self.workspace / "ontology.ttl").read_text(encoding="utf-8")
             r2rml = (self.workspace / "r2rml.ttl").read_text(encoding="utf-8")
             verdict = self.verify(onto, r2rml)
             summary = verdict.summary(n_train)
-            sessions.append(
-                {
-                    "session": len(sessions) + 1,
-                    "rc": rc,
-                    "seconds": round(time.monotonic() - started),
-                    "summary": summary,
-                    "train_passed": verdict.train_passed,
-                    "holdout_passed": verdict.holdout_passed,
-                }
+            row.update(
+                status=_SESSION_END.get(rc, "done" if rc == 0 else "failed"),
+                summary=summary,
+                train_passed=verdict.train_passed,
+                holdout_passed=verdict.holdout_passed,
             )
             _log(f"session {len(sessions)} rc={rc}: {summary}; holdout {len(verdict.holdout_passed)}")
             if verdict.clean and len(verdict.train_passed) > len(best[0].train_passed):
@@ -316,9 +330,11 @@ class Harness:
             if rc == kiro.STALLED_RC and stalls < self.budget.max_stall_resumes:
                 stalls += 1
                 message = STALL_NUDGE.format(idle_minutes=round(self.budget.idle_seconds / 60), summary=summary)
+                run_kind = "nudge"
                 continue
             attempt += 1
             message = FEEDBACK.format(summary=summary, report=self._train_report(verdict, onto, r2rml))
+            run_kind = "feedback"
         return best, sessions
 
     # ── Outputs ─────────────────────────────────────────────────────────
