@@ -28,6 +28,7 @@ from .evaluator import Evaluation, Evaluator
 from .executors import Target
 from .gold_set import GoldQuestion
 from .sandbox import EmbeddingCache
+from .turtle_layout import split_subjects
 
 HARNESS_ENV = "COA_GOLD_SET_HARNESS"
 
@@ -80,6 +81,17 @@ def render(
     if leaks:
         lines.append(f"ANSWER LEAKS ({len(leaks)}) — a candidate that writes gold answers or questions is rejected:")
         lines += [f"  - {lk.qid}: {lk.kind} {lk.value!r} in {lk.literal!r}" for lk in leaks[:20]]
+    for name, text in (("ontology.ttl", ontology), ("r2rml.ttl", r2rml)):
+        split = split_subjects(text)
+        if split:
+            lines.append(
+                f"EDIT IN PLACE ({len(split)}) — {name} describes these subjects in more than one statement. "
+                "Merge the added lines into the subject's existing statement and delete the extra one "
+                "(this does not reject the candidate):"
+            )
+            lines += [f"  - {s.subject}: statements at lines {', '.join(map(str, s.lines))}" for s in split[:20]]
+            if len(split) > 20:
+                lines.append(f"  … {len(split) - 20} more")
     for r in ev.results:
         lines.append("")
         lines.append(f"[{'PASS' if r.passed else 'FAIL'}] {r.qid}: {r.question}")

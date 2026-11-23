@@ -68,6 +68,11 @@ unless the mapping is wrong.
 
 - Keep every class, property and mapping that exists; add and improve, do not delete,
   unless something is wrong.
+- Edit in place. To add or change a description, label or synonym, edit the statement
+  that already describes that class or property (`ind:PDemo a owl:Class ; rdfs:label
+  ... .`): add your lines to it, separated by `;`. Do not append a second statement
+  for the same subject elsewhere in the file. The checker lists any subject written
+  in more than one statement.
 - Keep both files valid Turtle. The checker rejects a candidate that does not parse
   or that adds validation errors (HermiT consistency, SHACL, cycles).
 - Do not add the expected answers or question text (see your rules).
