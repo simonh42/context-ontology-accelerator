@@ -2583,6 +2583,7 @@ export const MESSAGES_JA = {
     "テーブルを選択したオントロジーにグラウンディングし、ソースのスキャンで記録された説明・同義語・キーを (AI が生成したものも含めて) 使います。",
   "Minimal (no AI)": "最小構成 (AI なし)",
   Expected: "期待される回答",
+  Generated: "生成された回答",
   "Should be declined": "回答を断るべき質問",
   "{answer} (± {tolerance})": "{answer} (± {tolerance})",
   // Validate via Gold Set: one row per kiro-cli run.
