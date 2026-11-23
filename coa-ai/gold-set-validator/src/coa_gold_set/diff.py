@@ -63,9 +63,20 @@ class Leak:
     literal: str
 
 
-def find_leaks(added_literals: list[str], questions: list[GoldQuestion]) -> list[Leak]:
-    """Added literals containing a gold answer value or a run of a question's words."""
+def normalize_text(text: str) -> str:
+    """Lower-cased words of ``text`` joined by single spaces (the form the n-gram check compares)."""
+    return " ".join(_WORD_RE.findall(_THOUSANDS_RE.sub("", text.casefold())))
+
+
+def find_leaks(added_literals: list[str], questions: list[GoldQuestion], known_text: str = "") -> list[Leak]:
+    """Added literals containing a gold answer value or a run of a question's words.
+
+    A run of question words that also occurs in ``known_text`` (the documents and the
+    original ontology the agent was given) is ordinary domain vocabulary, not a leak:
+    the agent could have copied it from there without ever seeing the question.
+    """
     leaks: list[Leak] = []
+    known = normalize_text(known_text)
     # Thousands separators are dropped so "15,560" is found as 15560.
     texts = [(lit, " ".join(_WORD_RE.findall(_THOUSANDS_RE.sub("", lit.casefold())))) for lit in added_literals]
     for q in questions:
@@ -79,7 +90,7 @@ def find_leaks(added_literals: list[str], questions: list[GoldQuestion]) -> list
         words = _WORD_RE.findall(q.question.casefold())
         grams = {" ".join(words[i : i + QUESTION_NGRAM]) for i in range(len(words) - QUESTION_NGRAM + 1)}
         for lit, norm in texts:
-            if any(g in norm for g in grams):
+            if any(g in norm and g not in known for g in grams):
                 leaks.append(Leak(q.id, "question", q.question[:120], lit[:200]))
     return leaks
 

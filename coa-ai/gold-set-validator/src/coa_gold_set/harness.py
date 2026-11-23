@@ -66,6 +66,7 @@ class Verdict:
     holdout_passed: list[str]
     new_findings: list[str]
     leaks: list[str]
+    leak_literals: list[str] = field(default_factory=list)
 
     @property
     def clean(self) -> bool:
@@ -81,6 +82,9 @@ class Verdict:
             parts.append(f"{len(self.new_findings)} new validation error(s) — rejected")
         if self.leaks:
             parts.append(f"{len(self.leaks)} answer/question leak(s) — rejected")
+            # The agent's own added text, so it can find and reword it; never the question or its id.
+            shown = "; ".join(repr(lit[:120]) for lit in self.leak_literals[:3])
+            parts.append(f"text that overlaps gold content: {shown}")
         return "; ".join(parts)
 
 
@@ -189,14 +193,26 @@ class Harness:
         new = [f.key for f in ev.findings if f.key not in self.baseline_keys]
         onto, r2rml = self.original
         added = diff_turtle(onto, ontology_turtle).added_literals + diff_turtle(r2rml, r2rml_turtle).added_literals
-        leaks = [f"{lk.qid}:{lk.kind}:{lk.value}" for lk in find_leaks(added, self.gold.questions)]
+        found = find_leaks(added, self.gold.questions, self._known_text())
+        leaks = [f"{lk.qid}:{lk.kind}:{lk.value}" for lk in found]
+        leak_literals = list(dict.fromkeys(lk.literal for lk in found))
         return Verdict(
             ev,
             train_passed=sorted(passed - holdout_ids),
             holdout_passed=sorted(passed & holdout_ids),
             new_findings=new,
             leaks=leaks,
+            leak_literals=leak_literals,
         )
+
+    def _known_text(self) -> str:
+        """Everything the agent was given to read: the documents and the original ontology's literals."""
+        texts = [self.original[0], self.original[1]]
+        if self.docs_dir is not None:
+            for path in sorted(self.docs_dir.rglob("*")):
+                if path.is_file() and not path.is_symlink() and path.suffix.lower() in DOC_SUFFIXES:
+                    texts.append(path.read_text(encoding="utf-8", errors="replace"))
+        return "\n".join(texts)
 
     def _train_report(self, verdict: Verdict, onto: str, r2rml: str) -> str:
         """The checker-style report, restricted to train questions."""

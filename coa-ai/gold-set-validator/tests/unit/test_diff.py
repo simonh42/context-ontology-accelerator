@@ -52,3 +52,15 @@ class TestLeaks:
     def test_general_description_is_clean(self):
         text = "Pre-pandemic release: 2017-2018 participants again, with reassigned seqn, plus 2019-March 2020."
         assert find_leaks([text], QUESTIONS) == []
+
+
+class TestKnownVocabulary:
+    PHRASE = "people told they have both high blood pressure and high cholesterol"
+    Q = GoldQuestion(id="q9", question="How many people have been told they have both high blood pressure?", answer=5)
+
+    def test_question_words_copied_from_the_documents_are_not_a_leak(self):
+        doc = "Awareness of people told they have both high blood pressure and high cholesterol."
+        assert find_leaks([self.PHRASE], [self.Q], known_text=doc) == []
+
+    def test_the_same_words_are_a_leak_when_the_agent_had_no_source_for_them(self):
+        assert [lk.kind for lk in find_leaks([self.PHRASE], [self.Q])] == ["question"]
