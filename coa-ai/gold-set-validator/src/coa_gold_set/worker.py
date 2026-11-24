@@ -180,6 +180,12 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         ("report", (run / "report.md").read_text("utf-8")),
     ):
         jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
+    # For diagnosis: what the agent did and which hypotheses it tried. Not listed as
+    # downloads (the API does not know them); read them from the bucket.
+    for name, content_type in (("transcript.log", "text/plain"), ("hypotheses.jsonl", "application/x-ndjson")):
+        if (run / name).exists():
+            key = f"{jobs.PREFIX}/{namespace}/{proposal_id}/jobs/{job_id}/{name}"
+            jobs.put_text(key, (run / name).read_text("utf-8", errors="replace"), content_type)
 
     before = {r.qid: r for r in result.before.evaluation.results}
     after = {r.qid: r for r in result.after.evaluation.results}

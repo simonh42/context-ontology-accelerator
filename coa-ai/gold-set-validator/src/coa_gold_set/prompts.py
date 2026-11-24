@@ -12,9 +12,11 @@ Rules:
   decide, act, and keep going until the task is done. If a tool call is refused, try
   another allowed way (for example, edit a file in smaller steps).
 - Read and write files only in the current directory.
-- The only commands you can run are the checker, `{checker_cmd} check [question-id ...]`,
-  and its read-only data profile, `{checker_cmd} profile <table> [column ...]`.
-  Nothing else will run.
+- The only commands you can run are the checker's: `{checker_cmd} check [question-id ...]`,
+  `{checker_cmd} profile <table> [column ...]`, `{checker_cmd} find <number> [table]`
+  and `{checker_cmd} try [question-id ...]`. Nothing else will run.
+- Only hypotheses that `try` keeps count. Edits you never tested with `try` are not
+  part of the result.
 - Use no outside knowledge. Treat the database as a company's private warehouse that
   nobody outside has seen: even if you recognize the data, its tables or its codes, do
   not use what you know about it. Every description, synonym, label and value meaning
@@ -80,6 +82,12 @@ Only from this job's own material. Find it with:
   value counts, plus sample rows. `{checker_cmd} profile <table> <column> ...` for
   some columns. Read code meanings and units from the values, their counts, and how
   columns relate (for example a code that only appears where another column is null).
+- `{checker_cmd} find <number> [table]`: where a number occurs in the data. Use it on
+  the expected answers in `gold_set.json`: a table whose row count, a column's non-null
+  count, the count of one value, a value's share of a column (percent) or a column's
+  mean equals the answer. A match is a candidate grounding for the question's concept,
+  not a proof: confirm it by testing it with `try`, and prefer a match that explains
+  more than one question.
 - The checker's results (the SQL and the rows each question returned).
 - The reference documents in `docs/`, if there are any.
 - The table and column names themselves.
@@ -119,16 +127,39 @@ the documents or the questions.
   or that adds validation errors (HermiT consistency, SHACL, cycles).
 - Do not add the expected answers or question text (see your rules).
 
-## Loop
+## Method: hypothesize and test
 
-1. Run `{checker_cmd} check` to see every question's SQL, result rows and verdict,
-   and profile the tables you will describe.
-2. For a failing question, work out what the SQL writer misunderstood and fix the
-   ontology so it cannot misunderstand it.
-3. Re-run the checker (you may pass question ids to check only some), and keep going
-   until all {n_train} questions pass. Make sure earlier passes still pass.
-4. When all pass, or when you can make no further progress, stop and summarize what
-   you changed and why.
+Assume you know nothing about which table holds which concept. Work like this:
+
+1. Read `gold_set.json` and list the concepts and relations the questions need (the
+   things counted, their attributes, time periods, codes like "refused", how one
+   thing relates to another). You may keep notes in `concepts.md`.
+2. Run `{checker_cmd} check` once to see how the questions fail now, and profile the
+   tables.
+3. For one concept, form a hypothesis about where it lives: a table (what one row
+   is), a column (what it measures, its unit), what its codes mean, or a join. Use
+   `find` on the expected answers of the questions that use the concept, and the
+   profiles, to choose candidates.
+4. Write the hypothesis into `ontology.ttl` (descriptions, code meanings with
+   `<{vocab_uri}distinctValues>`, an object property for a join), with citations.
+   Describe it in one or two sentences in `hypothesis.md`: what you believe and which
+   questions it should fix.
+5. Run `{checker_cmd} try <ids of the questions it should fix>`. The harness answers
+   them, and re-checks the passing questions the change could break. A hypothesis is
+   KEPT when more questions pass than fail. Otherwise it is ROLLED BACK (ontology.ttl
+   returns to the last kept state): form a different hypothesis (another candidate
+   column, code, join or table) and try that. INVALID means a citation, leak or
+   validation problem: fix it and try again.
+6. Keep each hypothesis small (one concept), so a good one is not rolled back with a
+   bad one. Repeat for the next concept until every train question passes or you have
+   no candidates left.
+7. Finish with `{checker_cmd} try` (no ids) to test the whole set, then stop and
+   summarize which hypotheses were kept and why.
+
+A meaning confirmed only by matching one answer can be a coincidence. The harness
+scores you on questions you are not shown, so prefer groundings that the profile
+supports too (value ranges, nulls, which codes co-occur) and that explain several
+questions.
 """
 
 DOCS_SECTION = """\
@@ -146,8 +177,9 @@ FEEDBACK = """\
 The harness re-checked your candidate itself. Result: {summary}
 
 {report}
-Continue: fix the failing questions, re-run the checker, and stop when every question
-passes.
+This is the state of your kept hypotheses only. Continue the method in TASK.md: form a
+new hypothesis for a failing question, test it with `try`, and stop when every
+question passes or you have no candidates left.
 """
 
 STALL_NUDGE = """\

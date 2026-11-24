@@ -32,6 +32,7 @@ from typing import Any
 
 from coa_common.constants import VOCAB_URI
 
+from . import hypotheses as hyp
 from . import kiro
 from .answers import format_expected, format_generated
 from .checker import HARNESS_ENV, render
@@ -260,6 +261,13 @@ class Harness:
         self._progress("checking the input ontology")
         before = self.verify(onto, r2rml)
         self.before = before
+        train_ids = {q.id for q in self.gold.train}
+        hyp.init_accepted(
+            self.harness_dir,
+            onto,
+            r2rml,
+            {r.qid: {"passed": r.passed, "sql": r.sql} for r in before.evaluation.results if r.qid in train_ids},
+        )
         _log(f"before: {before.summary(n_train)}; holdout {len(before.holdout_passed)}/{len(self.gold.holdout)}")
         best: tuple[Verdict, str, str] = (before, onto, r2rml)
         sessions: list[dict[str, Any]] = []
@@ -351,8 +359,8 @@ class Harness:
             )
             row.update(status="checking", rc=rc, seconds=round(time.monotonic() - started))
             self._progress("checking the agent's changes", best=best[0], sessions=sessions)
-            onto = (self.workspace / "ontology.ttl").read_text(encoding="utf-8")
-            r2rml = (self.workspace / "r2rml.ttl").read_text(encoding="utf-8")
+            # Only what `try` kept counts: an edit the agent never tested is not a result.
+            onto, r2rml = hyp.accepted(self.harness_dir)
             verdict = self.verify(onto, r2rml)
             summary = verdict.summary(n_train)
             row.update(
@@ -390,6 +398,7 @@ class Harness:
             (fixed / f"{name}.diff").write_text(
                 "".join(f"- {t}\n" for t in d.removed) + "".join(f"+ {t}\n" for t in d.added), encoding="utf-8"
             )
+        log = hyp.read_log(self.harness_dir)
         report = {
             "gold_set": self.gold.name,
             "train": len(self.gold.train),
@@ -397,10 +406,14 @@ class Harness:
             "before": _verdict_json(result.before),
             "after": _verdict_json(result.after),
             "sessions": result.sessions,
+            "hypotheses": log,
             "changed_triples": {k: {"added": len(d.added), "removed": len(d.removed)} for k, d in diffs.items()},
         }
         (self.out / "report.json").write_text(json.dumps(report, indent=2, default=str), encoding="utf-8")
-        (self.out / "report.md").write_text(_markdown(self.gold, result, diffs), encoding="utf-8")
+        markdown = _markdown(self.gold, result, diffs) + "\n## Hypotheses\n\n" + hyp.render_log(log)
+        (self.out / "report.md").write_text(markdown, encoding="utf-8")
+        if (self.harness_dir / hyp.LOG_FILE).exists():
+            shutil.copy(self.harness_dir / hyp.LOG_FILE, self.out / hyp.LOG_FILE)
         transcript = self.harness_dir / "transcript.log"
         if transcript.exists():
             shutil.copy(transcript, self.out / "transcript.log")

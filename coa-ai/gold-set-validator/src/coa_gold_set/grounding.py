@@ -156,7 +156,10 @@ def profile(target: Target, schema: Schema, table: str, columns: list[str] | Non
         )
         return [dict(r) for r in result.rows]
 
-    src = t.sql_name
+    # The bare table name, as the chatbot's own SQL writes it: in a deployment a
+    # schema-qualified reference goes through the namespace scope check, which
+    # refuses a schema it cannot place.
+    src = _quote(t.name, dialect)
     lines = [f"PROFILE {table}"]
     total = run(f"SELECT count(*) AS n FROM {src}")[0]["n"]
     lines.append(f"rows: {total}")

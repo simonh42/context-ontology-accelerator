@@ -69,6 +69,9 @@ class TestSessionRows:
         h.workspace.mkdir()
         (h.workspace / "ontology.ttl").write_text("o")
         (h.workspace / "r2rml.ttl").write_text("r")
+        from coa_gold_set import hypotheses
+
+        hypotheses.init_accepted(h.harness_dir, "o", "r", {})
         h.kiro_model = None
         h.gold = SimpleNamespace(train=["q1", "q2"], holdout=["h1"])
         ok = SimpleNamespace(parse_error=None)

@@ -163,7 +163,7 @@ class TestProfile:
         assert "- riagendr: nulls 2, distinct 2, min 1, max 2" in text
         assert "values: 1 (5), 2 (3)" in text
         assert "sample rows:" in text
-        assert all('"public"."demo"' in s for s in fake.sql)
+        assert all(s.endswith('FROM "demo"') or 'FROM "demo" ' in s for s in fake.sql)
 
     @pytest.mark.parametrize(("table", "cols"), [("orders", None), ("demo", ["nope"]), ("demo", ['x" OR 1=1'])])
     def test_refuses_anything_not_mapped(self, monkeypatch, table, cols):
