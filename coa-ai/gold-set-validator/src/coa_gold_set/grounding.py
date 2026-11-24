@@ -116,7 +116,8 @@ def read_schema(r2rml_turtle: str) -> Schema:
                 if isinstance(cls, URIRef):
                     terms[cls] = (name, None)
         for pom in g.objects(tmap, _POM):
-            cols = [str(c) for om in g.objects(pom, _OBJECT_MAP) for c in g.objects(om, _COLUMN)]
+            # COA's own induction writes quoted names (rr:column "\"age\""); the bare name is the column.
+            cols = [str(c).strip().strip('"`') for om in g.objects(pom, _OBJECT_MAP) for c in g.objects(om, _COLUMN)]
             for pred in g.objects(pom, _PREDICATE):
                 if cols and isinstance(pred, URIRef):
                     terms[pred] = (name, cols[0])

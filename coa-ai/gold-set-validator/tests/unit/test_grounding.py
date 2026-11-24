@@ -36,6 +36,13 @@ def _schema():
 
 
 class TestSchema:
+    def test_quoted_names_as_coa_induction_writes_them(self):
+        quoted = R2RML_TTL.replace('rr:column "riagendr"', 'rr:column "\\"riagendr\\""')
+        assert '\\"riagendr\\"' in quoted
+        s = read_schema(quoted)
+        assert s.tables["demo"].columns == ["riagendr"]
+        assert s.terms[URIRef(f"{ONT}demo_riagendr")] == ("demo", "riagendr")
+
     def test_tables_columns_and_terms(self):
         s = _schema()
         assert set(s.tables) == {"demo", "bpx"}
