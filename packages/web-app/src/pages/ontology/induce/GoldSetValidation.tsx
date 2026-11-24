@@ -279,100 +279,134 @@ export function GoldSetHypotheses({
 }) {
   const { t } = useAppI18n();
   const kept = hypotheses.filter((h) => h.outcome === "kept").length;
+  const [open, setOpen] = useState(true);
   return (
-    <Table
-      variant="embedded"
-      header={
-        <Header
-          variant="h3"
-          counter={hypotheses.length ? `(${hypotheses.length})` : undefined}
-          description={
-            hypotheses.length
-              ? t(
-                  "{kept} kept. Each is tested on the questions it should fix, and on passing questions it could break.",
-                  {
-                    kept,
-                  },
-                )
-              : undefined
-          }
-        >
-          {t("Hypotheses")}
-        </Header>
+    <ExpandableSection
+      headerText={t("Hypotheses")}
+      headerCounter={hypotheses.length ? `(${hypotheses.length})` : undefined}
+      headerDescription={
+        hypotheses.length
+          ? t(
+              "{kept} kept. Each is tested on the questions it should fix, and on passing questions it could break.",
+              {
+                kept,
+              },
+            )
+          : undefined
       }
-      items={hypotheses}
-      wrapLines
-      empty={
-        <Box textAlign="center" color="text-body-secondary">
-          {t("No hypothesis tested yet.")}
-        </Box>
-      }
-      columnDefinitions={[
-        { id: "id", header: "ID", cell: (h) => h.id },
-        { id: "run", header: t("Run"), cell: (h) => h.session ?? "–" },
-        {
-          id: "outcome",
-          header: t("Outcome"),
-          cell: (h) =>
-            h.outcome ? (
-              <SpaceBetween size="xxs">
-                <StatusIndicator type={HYPOTHESIS_OUTCOME_TYPE[h.outcome]}>
-                  {hypothesisOutcomeText(h.outcome, t)}
-                </StatusIndicator>
-                {h.problems?.map((p) => (
-                  <Box key={p} variant="small" color="text-status-error">
-                    {p}
-                  </Box>
-                ))}
-              </SpaceBetween>
-            ) : (
-              "–"
-            ),
-        },
-        {
-          id: "hypothesis",
-          header: t("Hypothesis"),
-          cell: (h) => h.note || "–",
-        },
-        {
-          id: "changed",
-          header: t("Changed"),
-          cell: (h) =>
-            h.changed?.length
-              ? `${h.changed.join(", ")}${
-                  (h.changedCount ?? 0) > h.changed.length
-                    ? ` (+${(h.changedCount ?? 0) - h.changed.length})`
-                    : ""
-                }`
-              : "–",
-        },
-        {
-          id: "tested",
-          header: t("Tested"),
-          cell: (h) =>
-            t("{tested} + {rechecked} re-checked", {
-              tested: h.tested ?? 0,
-              rechecked: h.rechecked ?? 0,
-            }),
-        },
-        {
-          id: "gained",
-          header: t("Gained"),
-          cell: (h) => questionList(h.gained),
-        },
-        { id: "lost", header: t("Lost"), cell: (h) => questionList(h.lost) },
-        {
-          id: "passing",
-          header: t("Train passed"),
-          cell: (h) => h.trainPassedAfter ?? "–",
-        },
-        {
-          id: "at",
-          header: t("Decided"),
-          cell: (h) => (h.at ? new Date(h.at).toLocaleTimeString() : "–"),
-        },
-      ]}
-    />
+      expanded={open}
+      onChange={({ detail }) => setOpen(detail.expanded)}
+    >
+      <Table
+        variant="embedded"
+        items={hypotheses}
+        wrapLines
+        // Drag a column edge to widen it; long notes and problem lists wrap.
+        resizableColumns
+        empty={
+          <Box textAlign="center" color="text-body-secondary">
+            {t("No hypothesis tested yet.")}
+          </Box>
+        }
+        columnDefinitions={[
+          {
+            id: "id",
+            width: 70,
+            minWidth: 60,
+            header: "ID",
+            cell: (h) => h.id,
+          },
+          {
+            id: "run",
+            width: 70,
+            minWidth: 60,
+            header: t("Run"),
+            cell: (h) => h.session ?? "–",
+          },
+          {
+            id: "outcome",
+            width: 180,
+            minWidth: 60,
+            header: t("Outcome"),
+            cell: (h) =>
+              h.outcome ? (
+                <SpaceBetween size="xxs">
+                  <StatusIndicator type={HYPOTHESIS_OUTCOME_TYPE[h.outcome]}>
+                    {hypothesisOutcomeText(h.outcome, t)}
+                  </StatusIndicator>
+                  {h.problems?.map((p) => (
+                    <Box key={p} variant="small" color="text-status-error">
+                      {p}
+                    </Box>
+                  ))}
+                </SpaceBetween>
+              ) : (
+                "–"
+              ),
+          },
+          {
+            id: "hypothesis",
+            width: 420,
+            minWidth: 60,
+            header: t("Hypothesis"),
+            cell: (h) => h.note || "–",
+          },
+          {
+            id: "changed",
+            width: 220,
+            minWidth: 60,
+            header: t("Changed"),
+            cell: (h) =>
+              h.changed?.length
+                ? `${h.changed.join(", ")}${
+                    (h.changedCount ?? 0) > h.changed.length
+                      ? ` (+${(h.changedCount ?? 0) - h.changed.length})`
+                      : ""
+                  }`
+                : "–",
+          },
+          {
+            id: "tested",
+            width: 130,
+            minWidth: 60,
+            header: t("Tested"),
+            cell: (h) =>
+              t("{tested} + {rechecked} re-checked", {
+                tested: h.tested ?? 0,
+                rechecked: h.rechecked ?? 0,
+              }),
+          },
+          {
+            id: "gained",
+            width: 150,
+            minWidth: 60,
+            header: t("Gained"),
+            cell: (h) => questionList(h.gained),
+          },
+          {
+            id: "lost",
+            width: 120,
+            minWidth: 60,
+            header: t("Lost"),
+            cell: (h) => questionList(h.lost),
+          },
+          {
+            id: "passing",
+            width: 110,
+            minWidth: 60,
+            header: t("Train passed"),
+            cell: (h) => h.trainPassedAfter ?? "–",
+          },
+          {
+            id: "at",
+            width: 110,
+            minWidth: 60,
+            header: t("Decided"),
+            cell: (h) => (h.at ? new Date(h.at).toLocaleTimeString() : "–"),
+          },
+        ]}
+      />
+    </ExpandableSection>
   );
 }
 
