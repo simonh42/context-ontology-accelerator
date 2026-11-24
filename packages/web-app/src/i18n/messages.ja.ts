@@ -1729,6 +1729,8 @@ export const MESSAGES_JA = {
     "{error} Turtle を正常に解析できるまで、クラス一覧とグラフは更新されません。",
   "Proposal graph": "提案グラフ",
   "Auto-modified graph": "自動修正後のグラフ",
+  "Replays the gold set through the real deployment instead of the in-process check: it creates a throwaway namespace, registers the same database, induces a proposal, swaps in the auto-modified ontology and R2RML, accepts it, asks every gold question through the normal query API (all tiers and guardrails), then deletes the namespace. Your proposal is not changed. It takes about as long as setting up a namespace, and registering the source rewrites the database secret's access policy.":
+    "プロセス内の検査ではなく実際のデプロイでゴールドセットを再実行します。使い捨ての名前空間を作り、同じデータベースを登録して提案を誘導し、自動修正後のオントロジーと R2RML に差し替えて受け入れ、通常のクエリ API(すべてのティアとガードレール)で各質問に回答させ、最後に名前空間を削除します。この提案は変更されません。名前空間を一から用意するのと同じくらい時間がかかり、ソースの登録によってデータベースのシークレットのアクセスポリシーが書き換えられます。",
   "See more about hypothesis {id}": "仮説 {id} の詳細",
   "[see more]": "[詳細]",
   "sql:S… is a SELECT the agent ran; its result reproduced the expected answer of a train question.":

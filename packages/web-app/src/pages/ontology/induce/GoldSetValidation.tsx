@@ -20,6 +20,7 @@ import Table from "@cloudscape-design/components/table";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import { useApiClient } from "@components/ApiClientProvider";
 import { SideBySideDiff } from "@components/SideBySideDiff";
+import { ButtonWithHint } from "@components/ButtonWithHint";
 import { HypothesisNote } from "./HypothesisDetail";
 import {
   applyGoldSetResult,
@@ -746,13 +747,16 @@ export function GoldSetValidation({
               actions={
                 job.status === "completed" && (
                   <SpaceBetween direction="horizontal" size="xs">
-                    <Button
+                    <ButtonWithHint
                       onClick={confirm}
                       loading={confirming}
                       disabled={confirmationRunning}
+                      hint={t(
+                        "Replays the gold set through the real deployment instead of the in-process check: it creates a throwaway namespace, registers the same database, induces a proposal, swaps in the auto-modified ontology and R2RML, accepts it, asks every gold question through the normal query API (all tiers and guardrails), then deletes the namespace. Your proposal is not changed. It takes about as long as setting up a namespace, and registering the source rewrites the database secret's access policy.",
+                      )}
                     >
                       {t("Confirm in scratch namespace")}
-                    </Button>
+                    </ButtonWithHint>
                     <Button
                       variant="primary"
                       onClick={apply}

@@ -541,4 +541,16 @@ describe("GoldSetValidation", () => {
       expect(api.startGoldSetConfirmation).toHaveBeenCalledTimes(1),
     );
   });
+
+  it("explains the confirmation on hover", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    renderPanel();
+    const button = (
+      await screen.findByText("Confirm in scratch namespace")
+    ).closest("button")!;
+    expect(screen.queryByText(/throwaway namespace/)).toBeNull();
+    fireEvent.mouseEnter(button.parentElement!);
+    expect(await screen.findByText(/throwaway namespace/)).toBeTruthy();
+  });
 });
