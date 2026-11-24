@@ -1730,10 +1730,10 @@ export const MESSAGES_JA = {
   "Proposal graph": "提案グラフ",
   "Auto-modified graph": "自動修正後のグラフ",
   Kept: "採用",
-  "Rolled back": "取り消し",
-  Invalid: "無効",
-  "{kept} kept. Each is tested on the questions it should fix, and on passing questions it could break.":
-    "{kept} 件を採用。各仮説は、直すはずの質問と、壊す可能性のある正解済みの質問で検証されます。",
+  "Not kept: rolled back": "不採用(取り消し)",
+  "Not kept: invalid": "不採用(無効)",
+  "{kept} kept; only kept hypotheses are in the result. Each is tested on the questions it should fix, and on passing questions it could break. Rolled back: it fixed fewer questions than it broke. Invalid: it failed a check (a leak, a missing citation or a validation error), so the agent must fix it and try again.":
+    "{kept} 件を採用。結果に含まれるのは採用された仮説だけです。各仮説は、直すはずの質問と、壊す可能性のある正解済みの質問で検証されます。取り消し:直した質問より壊した質問の方が多かった。無効:検査(漏えい、出典の欠落、検証エラー)に通らなかったため、エージェントが修正して再試行する必要があります。",
   Hypotheses: "仮説",
   "No hypothesis tested yet.": "まだ検証された仮説はありません。",
   Outcome: "結果",

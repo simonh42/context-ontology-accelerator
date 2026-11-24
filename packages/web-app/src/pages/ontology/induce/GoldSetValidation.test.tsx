@@ -364,7 +364,7 @@ describe("GoldSetValidation", () => {
       screen.getByText("xjx_bvbc L1 means told high blood pressure"),
     ).toBeTruthy();
     expect(screen.getByText("Kept")).toBeTruthy();
-    expect(screen.getByText("Invalid")).toBeTruthy();
+    expect(screen.getByText("Not kept: invalid")).toBeTruthy();
     expect(screen.getByText("UNSOURCED CHANGES (1)")).toBeTruthy();
     expect(screen.getByText("q1, q5")).toBeTruthy();
     expect(screen.getByText("2 + 3 re-checked")).toBeTruthy();
@@ -384,7 +384,7 @@ describe("GoldSetValidation", () => {
   it("shortens long question lists", () => {
     expect(questionList(["a", "b", "c"], 2)).toBe("a, b (+1)");
     expect(questionList([])).toBe("–");
-    expect(hypothesisOutcomeText("rolled back")).toBe("Rolled back");
+    expect(hypothesisOutcomeText("rolled back")).toBe("Not kept: rolled back");
   });
 
   it.each([

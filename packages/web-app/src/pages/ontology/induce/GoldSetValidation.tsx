@@ -255,8 +255,9 @@ export function hypothesisOutcomeText(
   t: AppTranslate = formatEnglishMessage,
 ): string {
   if (outcome === "kept") return t("Kept");
-  if (outcome === "rolled back") return t("Rolled back");
-  if (outcome === "invalid") return t("Invalid");
+  // Both of these mean the change is not part of the result.
+  if (outcome === "rolled back") return t("Not kept: rolled back");
+  if (outcome === "invalid") return t("Not kept: invalid");
   return "";
 }
 
@@ -287,7 +288,7 @@ export function GoldSetHypotheses({
       headerDescription={
         hypotheses.length
           ? t(
-              "{kept} kept. Each is tested on the questions it should fix, and on passing questions it could break.",
+              "{kept} kept; only kept hypotheses are in the result. Each is tested on the questions it should fix, and on passing questions it could break. Rolled back: it fixed fewer questions than it broke. Invalid: it failed a check (a leak, a missing citation or a validation error), so the agent must fix it and try again.",
               {
                 kept,
               },
