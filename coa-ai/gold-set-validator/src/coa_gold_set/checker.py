@@ -43,6 +43,25 @@ from .sandbox import EmbeddingCache
 from .turtle_layout import split_subjects
 
 HARNESS_ENV = "COA_GOLD_SET_HARNESS"
+# Every gold question, train and holdout, for the leak check only. The harness checks
+# leaks against all of them, so the agent's tools must too, or a hypothesis `try` keeps
+# is one the harness rejects. It lives in the harness directory, which the agent cannot
+# read; reports name a holdout question's leaking text, never the question.
+LEAK_QUESTIONS = "leak_check.json"
+
+
+def leak_questions(harness: Path, fallback: list[GoldQuestion]) -> list[GoldQuestion]:
+    """The questions the leak check uses: every gold question when the harness wrote them."""
+    path = harness / LEAK_QUESTIONS
+    if not path.exists():
+        return fallback
+    return [GoldQuestion.model_validate(q) for q in json.loads(path.read_text("utf-8"))]
+
+
+def leak_line(lk: Any, train_ids: set[str]) -> str:
+    """One leak for the agent: the question id only when it is one the agent was shown."""
+    whose = f" of {lk.qid}" if lk.qid in train_ids else " of a question you are not shown"
+    return f"{lk.kind}{whose} in {lk.literal[:160]!r}"
 
 
 def run_check(workspace: Path, harness: Path, only: list[str] | None = None) -> tuple[Evaluation, str]:
@@ -110,10 +129,12 @@ def render(
     added = diff_turtle(original_onto, ontology).added_literals + diff_turtle(original_r2rml, r2rml).added_literals
     docs = doc_texts(harness)
     train = json.loads((harness / "train.json").read_text("utf-8"))
-    leaks = find_leaks(added, questions, "\n".join([original_onto, original_r2rml, *docs.values()]))
+    known = "\n".join([original_onto, original_r2rml, *docs.values()])
+    leaks = find_leaks(added, leak_questions(harness, questions), known)
     if leaks:
+        shown_ids = {q.id for q in questions}
         lines.append(f"ANSWER LEAKS ({len(leaks)}) — a candidate that writes gold answers or questions is rejected:")
-        lines += [f"  - {lk.qid}: {lk.kind} {lk.value!r} in {lk.literal!r}" for lk in leaks[:20]]
+        lines += [f"  - {leak_line(lk, shown_ids)}" for lk in leaks[:20]]
     # What the agent is shown here becomes material it may cite and draw terms from.
     shown = [r.sql for r in ev.results if r.sql]
     shown += [" ".join(map(str, r.columns)) + " " + " ".join(map(str, row)) for r in ev.results for row in r.rows]
@@ -265,7 +286,7 @@ def run_try(workspace: Path, harness: Path, ids: list[str]) -> int:
     added = diff_turtle(original_onto, ontology).added_literals + diff_turtle(original_r2rml, r2rml).added_literals
     docs = doc_texts(harness)
     known = "\n".join([original_onto, original_r2rml, *docs.values()])
-    invalid += [f"leak: {lk.kind} of {lk.qid} in {lk.literal[:120]!r}" for lk in find_leaks(added, train, known)]
+    invalid += [f"leak: {leak_line(lk, set(by_id))}" for lk in find_leaks(added, leak_questions(harness, train), known)]
     grounding = evaluate_grounding(
         harness, original_onto, original_r2rml, ontology, added, [q.question for q in train], set(by_id)
     )

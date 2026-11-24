@@ -36,7 +36,7 @@ from coa_common.constants import VOCAB_URI
 from . import hypotheses as hyp
 from . import kiro
 from .answers import format_expected, format_generated
-from .checker import HARNESS_ENV, render
+from .checker import HARNESS_ENV, LEAK_QUESTIONS, render
 from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, tier1_findings
 from .executors import Target
@@ -169,6 +169,8 @@ class Harness:
             (self.harness_dir / "original" / name).write_text(text, encoding="utf-8")
         train = [q.model_dump(mode="json") for q in self.gold.train]
         (self.harness_dir / "train.json").write_text(json.dumps(train, indent=2), encoding="utf-8")
+        every = [q.model_dump(mode="json") for q in self.gold.questions]
+        (self.harness_dir / LEAK_QUESTIONS).write_text(json.dumps(every, indent=2), encoding="utf-8")
         (self.harness_dir / "config.json").write_text(
             json.dumps({"target": self.target.model_dump(mode="json"), "model_id": self.sql_model_id}, indent=2),
             encoding="utf-8",

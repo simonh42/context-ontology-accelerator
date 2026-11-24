@@ -227,6 +227,20 @@ class TestTry:
         assert (ws / "ontology.ttl").read_text() == text
         assert hyp.accepted(harness)[0] == ONTOLOGY_TTL
 
+    def test_a_leak_of_a_question_the_agent_is_not_shown_is_invalid_without_naming_it(self, env, capsys):
+        harness, ws = env
+        hidden = [{"id": "h7", "question": "How many have both high blood pressure and high cholesterol?", "answer": 9}]
+        train = json.loads((harness / "train.json").read_text())
+        (harness / checker.LEAK_QUESTIONS).write_text(json.dumps(train + hidden))
+        self.outcomes = {"q1": True, "q2": True}
+        self._edit(ws)
+        text = (ws / "ontology.ttl").read_text().replace('"1 = man"', '"both high blood pressure and high cholesterol"')
+        (ws / "ontology.ttl").write_text(text)
+        checker.run_try(ws, harness, ["q2"])
+        out = capsys.readouterr().out
+        assert "INVALID" in out and "of a question you are not shown" in out and "h7" not in out
+        assert hyp.accepted(harness)[0] == ONTOLOGY_TTL
+
     def test_nothing_changed_and_unknown_ids_are_refused(self, env, capsys):
         harness, ws = env
         checker.run_try(ws, harness, [])
