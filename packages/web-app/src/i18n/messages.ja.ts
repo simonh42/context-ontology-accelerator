@@ -1727,8 +1727,6 @@ export const MESSAGES_JA = {
   "Ontology Turtle isn't valid": "オントロジー Turtle が無効です",
   "{error} The class list and graph won't update until the Turtle parses cleanly.":
     "{error} Turtle を正常に解析できるまで、クラス一覧とグラフは更新されません。",
-  "Proposal graph": "提案グラフ",
-  "Auto-modified graph": "自動修正後のグラフ",
   "Replays the gold set through the real deployment instead of the in-process check: it creates a throwaway namespace, registers the same database, induces a proposal, swaps in the auto-modified ontology and R2RML, accepts it, asks every gold question through the normal query API (all tiers and guardrails), then deletes the namespace. Your proposal is not changed. It takes about as long as setting up a namespace, and registering the source rewrites the database secret's access policy.":
     "プロセス内の検査ではなく実際のデプロイでゴールドセットを再実行します。使い捨ての名前空間を作り、同じデータベースを登録して提案を誘導し、自動修正後のオントロジーと R2RML に差し替えて受け入れ、通常のクエリ API(すべてのティアとガードレール)で各質問に回答させ、最後に名前空間を削除します。この提案は変更されません。名前空間を一から用意するのと同じくらい時間がかかり、ソースの登録によってデータベースのシークレットのアクセスポリシーが書き換えられます。",
   "See more about hypothesis {id}": "仮説 {id} の詳細",
@@ -1788,8 +1786,8 @@ export const MESSAGES_JA = {
   "Ontology version": "オントロジーのバージョン",
   "Before auto-modification": "自動修正前",
   "After auto-modification": "自動修正後",
-  "The proposal as saved. The Validate via Gold Set result is in the Auto-modified graph until you apply it. Select a class to view its relationships, attributes, and mappings.":
-    "保存されている提案です。Validate via Gold Set の結果は、適用するまで自動修正後のグラフに表示されます。クラスを選択すると、関係、属性、マッピングが表示されます。",
+  "The proposal as saved. The Validate via Gold Set result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.":
+    "保存されている提案です。Validate via Gold Set の結果は、適用するまでオントロジーグラフの「自動修正後」ビューに表示されます。クラスを選択すると、関係、属性、マッピングが表示されます。",
   "Includes the applied Validate via Gold Set changes. Select a class to view its relationships, attributes, and mappings.":
     "適用した Validate via Gold Set の変更を含みます。クラスを選択すると、関係、属性、マッピングが表示されます。",
   "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.":
@@ -2626,9 +2624,10 @@ export const MESSAGES_JA = {
   Fail: "不合格",
   Original: "元のファイル",
   "Auto-modified": "自動修正後",
-  "Ontology: original and auto-modified":
-    "オントロジー: 元のファイルと自動修正後",
-  "R2RML: original and auto-modified": "R2RML: 元のファイルと自動修正後",
+  "Ontology diff: original and auto-modified":
+    "オントロジー差分: 元のファイルと自動修正後",
+  "R2RML diff: original and auto-modified":
+    "R2RML 差分: 元のファイルと自動修正後",
   "Side-by-side diff": "左右比較の差分",
   "No changes": "変更はありません",
   "{count} unchanged lines": "変更のない {count} 行",

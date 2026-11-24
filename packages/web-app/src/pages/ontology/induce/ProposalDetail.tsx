@@ -14,6 +14,7 @@ import ExpandableSection from "@cloudscape-design/components/expandable-section"
 import Header from "@cloudscape-design/components/header";
 import KeyValuePairs from "@cloudscape-design/components/key-value-pairs";
 import Modal from "@cloudscape-design/components/modal";
+import SegmentedControl from "@cloudscape-design/components/segmented-control";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import Spinner from "@cloudscape-design/components/spinner";
 import Table from "@cloudscape-design/components/table";
@@ -858,6 +859,17 @@ export function ProposalDetailPage() {
   const showAutoR2rml = r2rmlVersion === "after" && !!autoFiles?.r2rml;
   const showAutoTurtle = turtleVersion === "after" && !!autoFiles;
 
+  // The ontology graph shows either the saved proposal or the auto-modified
+  // result; the toggle only appears while an auto-modified result exists.
+  const [graphView, setGraphView] = useState<"original" | "autoModified">(
+    "original",
+  );
+  const hasAutoModified = Boolean(
+    autoModifiedError ||
+    (autoModifiedGraph && autoModifiedGraph.nodes.length > 0),
+  );
+  const showAutoModified = hasAutoModified && graphView === "autoModified";
+
   // Large proposed ontologies (100+ classes) are unreadable and slow to lay
   // out, so we skip the graph entirely and point users at the table / Turtle.
   const MAX_GRAPH_CLASSES = 100;
@@ -1692,20 +1704,72 @@ export function ProposalDetailPage() {
               )}
             </Alert>
           )}
-          {flowNodes.length > 0 && (
+          {(flowNodes.length > 0 || hasAutoModified) && (
             <ExpandableSection
               variant="container"
               defaultExpanded
-              headerText={t("Proposal graph")}
+              headerText={t("Ontology")}
+              headerActions={
+                hasAutoModified ? (
+                  <SegmentedControl
+                    selectedId={showAutoModified ? "autoModified" : "original"}
+                    onChange={({ detail }) =>
+                      setGraphView(
+                        detail.selectedId === "autoModified"
+                          ? "autoModified"
+                          : "original",
+                      )
+                    }
+                    label={t("Ontology")}
+                    options={[
+                      { id: "original", text: t("Original") },
+                      { id: "autoModified", text: t("Auto-modified") },
+                    ]}
+                  />
+                ) : undefined
+              }
               headerDescription={
-                classCount > MAX_GRAPH_CLASSES
-                  ? undefined
-                  : t(
-                      "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.",
+                showAutoModified
+                  ? t(
+                      "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
                     )
+                  : classCount > MAX_GRAPH_CLASSES
+                    ? undefined
+                    : t(
+                        "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.",
+                      )
               }
             >
-              {classCount > MAX_GRAPH_CLASSES ? (
+              {showAutoModified ? (
+                autoModifiedError ? (
+                  <Alert type="error">
+                    {t("Couldn't load the auto-modified ontology: {error}", {
+                      error: autoModifiedError,
+                    })}
+                  </Alert>
+                ) : autoModifiedClassCount > MAX_GRAPH_CLASSES ? (
+                  <Alert type="info">
+                    {t(
+                      "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
+                      {
+                        count: autoModifiedClassCount,
+                        maximum: MAX_GRAPH_CLASSES,
+                      },
+                    )}
+                  </Alert>
+                ) : (
+                  <div
+                    style={{ height: 560, position: "relative" }}
+                    data-testid="auto-modified-graph"
+                  >
+                    <OntologyGraphFlow
+                      nodes={autoModifiedGraph?.nodes ?? []}
+                      edges={autoModifiedGraph?.edges ?? []}
+                      layout="force"
+                    />
+                  </div>
+                )
+              ) : classCount > MAX_GRAPH_CLASSES ? (
                 <Alert type="info">
                   {t(
                     "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
@@ -1722,46 +1786,6 @@ export function ProposalDetailPage() {
                     edges={flowEdges}
                     layout="force"
                     onNodeSelect={(d) => setSelectedClass(d?.id ?? null)}
-                  />
-                </div>
-              )}
-            </ExpandableSection>
-          )}
-          {(autoModifiedError ||
-            (autoModifiedGraph && autoModifiedGraph.nodes.length > 0)) && (
-            <ExpandableSection
-              variant="container"
-              defaultExpanded
-              headerText={t("Auto-modified graph")}
-              headerDescription={t(
-                "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
-              )}
-            >
-              {autoModifiedError ? (
-                <Alert type="error">
-                  {t("Couldn't load the auto-modified ontology: {error}", {
-                    error: autoModifiedError,
-                  })}
-                </Alert>
-              ) : autoModifiedClassCount > MAX_GRAPH_CLASSES ? (
-                <Alert type="info">
-                  {t(
-                    "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
-                    {
-                      count: autoModifiedClassCount,
-                      maximum: MAX_GRAPH_CLASSES,
-                    },
-                  )}
-                </Alert>
-              ) : (
-                <div
-                  style={{ height: 560, position: "relative" }}
-                  data-testid="auto-modified-graph"
-                >
-                  <OntologyGraphFlow
-                    nodes={autoModifiedGraph?.nodes ?? []}
-                    edges={autoModifiedGraph?.edges ?? []}
-                    layout="force"
                   />
                 </div>
               )}

@@ -845,12 +845,12 @@ export function GoldSetValidation({
               job.downloads?.r2rmlBeforeUrl && (
                 <SpaceBetween size="xs">
                   <GoldSetFileDiff
-                    title={t("Ontology: original and auto-modified")}
+                    title={t("Ontology diff: original and auto-modified")}
                     beforeUrl={job.downloads.ontologyBeforeUrl}
                     afterUrl={job.downloads.ontologyUrl}
                   />
                   <GoldSetFileDiff
-                    title={t("R2RML: original and auto-modified")}
+                    title={t("R2RML diff: original and auto-modified")}
                     beforeUrl={job.downloads.r2rmlBeforeUrl}
                     afterUrl={job.downloads.r2rmlUrl}
                   />

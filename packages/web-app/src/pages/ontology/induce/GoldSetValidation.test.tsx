@@ -177,7 +177,7 @@ describe("kiro-cli run rows", () => {
     });
     renderPanel();
     expect(
-      await screen.findByText(/kiro-cli has not started yet/),
+      await screen.findByText(/Scoring your current ontology/),
     ).toBeTruthy();
   });
 
@@ -498,9 +498,11 @@ describe("GoldSetValidation", () => {
     );
     renderPanel();
     const ontology = await screen.findByText(
-      "Ontology: original and auto-modified",
+      "Ontology diff: original and auto-modified",
     );
-    expect(screen.getByText("R2RML: original and auto-modified")).toBeTruthy();
+    expect(
+      screen.getByText("R2RML diff: original and auto-modified"),
+    ).toBeTruthy();
     expect(api.fetchTurtleFromUrl).not.toHaveBeenCalled();
 
     fireEvent.click(ontology);
@@ -513,7 +515,7 @@ describe("GoldSetValidation", () => {
       "https://s3/ob",
     ]);
 
-    fireEvent.click(screen.getByText("R2RML: original and auto-modified"));
+    fireEvent.click(screen.getByText("R2RML diff: original and auto-modified"));
     expect(await screen.findByText("No changes")).toBeTruthy();
   });
 
@@ -523,7 +525,7 @@ describe("GoldSetValidation", () => {
     renderPanel();
     await screen.findByText("3 → 5 / 5");
     expect(
-      screen.queryByText("Ontology: original and auto-modified"),
+      screen.queryByText("Ontology diff: original and auto-modified"),
     ).toBeNull();
   });
 

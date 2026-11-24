@@ -419,7 +419,7 @@ export function ProposalEntitiesPanel({
         headerDescription={
           autoModification === "before"
             ? t(
-                "The proposal as saved. The Validate via Gold Set result is in the Auto-modified graph until you apply it. Select a class to view its relationships, attributes, and mappings.",
+                "The proposal as saved. The Validate via Gold Set result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.",
               )
             : autoModification === "after"
               ? t(
