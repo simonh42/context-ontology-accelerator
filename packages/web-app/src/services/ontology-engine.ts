@@ -991,6 +991,29 @@ export interface GoldSetSession {
   seconds?: number;
 }
 
+/** `kept`, `rolled back` or `invalid` (left for the agent to fix). */
+export type GoldSetHypothesisOutcome = "kept" | "rolled back" | "invalid";
+
+/** One hypothesis the agent tested with `try`. */
+export interface GoldSetHypothesis {
+  /** H1, H2, … in the order tested. */
+  id: string;
+  /** The kiro-cli run it was tested in. */
+  session?: number;
+  at?: string;
+  outcome?: GoldSetHypothesisOutcome;
+  note?: string;
+  tested?: number;
+  rechecked?: number;
+  gained?: string[];
+  lost?: string[];
+  changed?: string[];
+  changedCount?: number;
+  problems?: string[];
+  /** Train questions passing with every hypothesis kept so far. */
+  trainPassedAfter?: number;
+}
+
 export interface GoldSetQuestionResult {
   id: string;
   split: "train" | "holdout";
@@ -1035,6 +1058,8 @@ export interface GoldSetJob {
   trainPassedAfter?: number;
   holdoutPassedAfter?: number;
   sessions?: GoldSetSession[];
+  /** Every hypothesis tested so far, updated while the job runs. */
+  hypotheses?: GoldSetHypothesis[];
   questions?: GoldSetQuestionResult[];
   triplesAdded?: number;
   triplesRemoved?: number;

@@ -62,7 +62,11 @@ import {
   type ConceptMatch,
 } from "./grounding";
 import { ConstraintPanel } from "./ConstraintPanel";
-import { GoldSetValidation } from "./GoldSetValidation";
+import { type AutoModifiedFiles, GoldSetValidation } from "./GoldSetValidation";
+import {
+  type ProposalVersion,
+  ProposalVersionSwitch,
+} from "./ProposalVersionSwitch";
 import { TurtleHighlight } from "@components/TurtleHighlight";
 import { parseTurtleEntities, type TurtleEntity } from "./turtle";
 import { ProposalEntitiesPanel } from "./ProposalEntitiesPanel";
@@ -803,7 +807,7 @@ export function ProposalDetailPage() {
   // The ontology after the latest Validate via Gold Set run, shown beside the
   // proposal graph until another run replaces it.
   const [autoModified, setAutoModified] = useState<
-    { turtle: string } | { error: string } | null
+    AutoModifiedFiles | { error: string } | null
   >(null);
   const [autoModificationState, setAutoModificationState] = useState<
     "before" | "after" | null
@@ -828,6 +832,31 @@ export function ProposalDetailPage() {
   const autoModifiedClassCount = (autoModifiedGraph?.nodes ?? []).filter(
     (n) => n.kind === "class" || n.kind === "grounded",
   ).length;
+
+  // Before/after switches for the classes, R2RML and Turtle panes. Offered only
+  // while a result exists and has not been applied (after Apply, the proposal
+  // itself is the auto-modified version). Each pane switches on its own.
+  const autoFiles =
+    autoModificationState === "before" &&
+    autoModified &&
+    "turtle" in autoModified
+      ? autoModified
+      : null;
+  const [classesVersion, setClassesVersion] =
+    useState<ProposalVersion>("before");
+  const [r2rmlVersion, setR2rmlVersion] = useState<ProposalVersion>("before");
+  const [turtleVersion, setTurtleVersion] = useState<ProposalVersion>("before");
+  const autoParse = useMemo(() => {
+    if (!autoFiles) return null;
+    try {
+      return parseTurtleEntities(autoFiles.turtle);
+    } catch {
+      return null;
+    }
+  }, [autoFiles]);
+  const showAutoClasses = classesVersion === "after" && !!autoParse;
+  const showAutoR2rml = r2rmlVersion === "after" && !!autoFiles?.r2rml;
+  const showAutoTurtle = turtleVersion === "after" && !!autoFiles;
 
   // Large proposed ontologies (100+ classes) are unreadable and slow to lay
   // out, so we skip the graph entirely and point users at the table / Turtle.
@@ -1745,7 +1774,26 @@ export function ProposalDetailPage() {
             </Box>
           )}
 
-          {turtleParse && (
+          {turtleParse && showAutoClasses && autoParse && autoFiles && (
+            <ProposalEntitiesPanel
+              key="auto-modified"
+              entities={autoParse.entities}
+              prelude={autoParse.prelude}
+              fullTurtle={autoFiles.turtle}
+              r2rmlTurtle={autoFiles.r2rml ?? editedR2rml}
+              isReadOnly
+              autoModification="preview"
+              headerExtra={
+                <ProposalVersionSwitch
+                  value={classesVersion}
+                  onChange={setClassesVersion}
+                />
+              }
+              onEditEntity={() => {}}
+            />
+          )}
+
+          {turtleParse && !showAutoClasses && (
             <ProposalEntitiesPanel
               entities={turtleParse.entities}
               prelude={turtleParse.prelude}
@@ -1753,6 +1801,14 @@ export function ProposalDetailPage() {
               r2rmlTurtle={editedR2rml}
               isReadOnly={isReadOnly}
               autoModification={autoModificationState ?? undefined}
+              headerExtra={
+                autoParse ? (
+                  <ProposalVersionSwitch
+                    value={classesVersion}
+                    onChange={setClassesVersion}
+                  />
+                ) : undefined
+              }
               onEditEntity={handleEditEntity}
               groundingMatches={groundingMatches}
               pendingGroundingOverrides={pendingGroundingOverrides}
@@ -1789,17 +1845,31 @@ export function ProposalDetailPage() {
               }
               defaultExpanded={false}
               headerActions={
-                !isReadOnly && (
-                  <Button
-                    variant="inline-link"
-                    onClick={() => setR2rmlEditMode((m) => !m)}
-                  >
-                    {r2rmlEditMode ? t("View") : t("Edit")}
-                  </Button>
-                )
+                <SpaceBetween
+                  direction="horizontal"
+                  size="xs"
+                  alignItems="center"
+                >
+                  {autoFiles?.r2rml && (
+                    <ProposalVersionSwitch
+                      value={r2rmlVersion}
+                      onChange={setR2rmlVersion}
+                    />
+                  )}
+                  {!isReadOnly && !showAutoR2rml && (
+                    <Button
+                      variant="inline-link"
+                      onClick={() => setR2rmlEditMode((m) => !m)}
+                    >
+                      {r2rmlEditMode ? t("View") : t("Edit")}
+                    </Button>
+                  )}
+                </SpaceBetween>
               }
             >
-              {r2rmlEditMode ? (
+              {showAutoR2rml ? (
+                <TurtleHighlight>{autoFiles?.r2rml ?? ""}</TurtleHighlight>
+              ) : r2rmlEditMode ? (
                 <Textarea
                   value={editedR2rml}
                   onChange={({ detail }) => {
@@ -1822,25 +1892,39 @@ export function ProposalDetailPage() {
               headerText={t("Ontology Source (Turtle)")}
               defaultExpanded={false}
               headerActions={
-                !isReadOnly && (
-                  <Button
-                    variant="inline-link"
-                    onClick={() => {
-                      if (turtleEditMode) {
-                        setTurtleEditMode(false);
-                        setTurtleDraft(null);
-                      } else {
-                        setTurtleDraft(editedTurtle);
-                        setTurtleEditMode(true);
-                      }
-                    }}
-                  >
-                    {turtleEditMode ? t("View") : t("Edit")}
-                  </Button>
-                )
+                <SpaceBetween
+                  direction="horizontal"
+                  size="xs"
+                  alignItems="center"
+                >
+                  {autoFiles && (
+                    <ProposalVersionSwitch
+                      value={turtleVersion}
+                      onChange={setTurtleVersion}
+                    />
+                  )}
+                  {!isReadOnly && !showAutoTurtle && (
+                    <Button
+                      variant="inline-link"
+                      onClick={() => {
+                        if (turtleEditMode) {
+                          setTurtleEditMode(false);
+                          setTurtleDraft(null);
+                        } else {
+                          setTurtleDraft(editedTurtle);
+                          setTurtleEditMode(true);
+                        }
+                      }}
+                    >
+                      {turtleEditMode ? t("View") : t("Edit")}
+                    </Button>
+                  )}
+                </SpaceBetween>
               }
             >
-              {turtleEditMode ? (
+              {showAutoTurtle ? (
+                <TurtleHighlight>{autoFiles?.turtle ?? ""}</TurtleHighlight>
+              ) : turtleEditMode ? (
                 <SpaceBetween size="s">
                   <Textarea
                     value={turtleDraft ?? ""}

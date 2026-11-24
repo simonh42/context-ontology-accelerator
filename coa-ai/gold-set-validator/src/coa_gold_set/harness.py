@@ -361,6 +361,7 @@ class Harness:
                 "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
             }
             sessions.append(row)
+            hyp.set_session(self.harness_dir, row["session"])
             self._progress("agent working", best=best[0], sessions=sessions)
             rc = kiro.run_session(
                 self.workspace,

@@ -11,6 +11,8 @@ import {
   formatDuration,
   goldSetJobStorageKey,
   holdoutPercentOf,
+  hypothesisOutcomeText,
+  questionList,
   sessionKindText,
   sessionSeconds,
   sessionStatusText,
@@ -300,10 +302,12 @@ describe("GoldSetValidation", () => {
     ]);
   });
 
-  it("hands the completed job's auto-modified ontology to the page", async () => {
+  it("hands the completed job's auto-modified ontology and R2RML to the page", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
-    api.fetchTurtleFromUrl.mockResolvedValue("@prefix ex: <urn:x#> .");
+    api.fetchTurtleFromUrl.mockImplementation(async (url: string) =>
+      url === "https://s3/o" ? "@prefix ex: <urn:x#> ." : "@prefix rr: <r#> .",
+    );
     const received = vi.fn();
     render(
       <GoldSetValidation
@@ -319,35 +323,91 @@ describe("GoldSetValidation", () => {
     await waitFor(() =>
       expect(received).toHaveBeenCalledWith({
         turtle: "@prefix ex: <urn:x#> .",
+        r2rml: "@prefix rr: <r#> .",
       }),
     );
     expect(api.fetchTurtleFromUrl).toHaveBeenCalledWith("https://s3/o");
+    expect(api.fetchTurtleFromUrl).toHaveBeenCalledWith("https://s3/r");
+  });
+
+  it("lists each hypothesis with its outcome, live while the job runs", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      status: "running",
+      sessions: [{ session: 1, kind: "start", status: "running" }],
+      hypotheses: [
+        {
+          id: "H1",
+          session: 1,
+          outcome: "kept",
+          note: "xjx_bvbc L1 means told high blood pressure",
+          tested: 2,
+          rechecked: 3,
+          gained: ["q1", "q5"],
+          lost: [],
+          changed: ["mst_phc8_xjx_bvbc"],
+          changedCount: 1,
+          trainPassedAfter: 4,
+        },
+        {
+          id: "H2",
+          session: 1,
+          outcome: "invalid",
+          problems: ["UNSOURCED CHANGES (1)"],
+        },
+      ],
+    });
+    renderPanel();
+    expect(await screen.findByText("Hypotheses")).toBeTruthy();
+    expect(
+      screen.getByText("xjx_bvbc L1 means told high blood pressure"),
+    ).toBeTruthy();
+    expect(screen.getByText("Kept")).toBeTruthy();
+    expect(screen.getByText("Invalid")).toBeTruthy();
+    expect(screen.getByText("UNSOURCED CHANGES (1)")).toBeTruthy();
+    expect(screen.getByText("q1, q5")).toBeTruthy();
+    expect(screen.getByText("2 + 3 re-checked")).toBeTruthy();
+  });
+
+  it("says no hypothesis was tested yet while the first run works", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      status: "running",
+      sessions: [{ session: 1, kind: "start", status: "running" }],
+    });
+    renderPanel();
+    expect(await screen.findByText("No hypothesis tested yet.")).toBeTruthy();
+  });
+
+  it("shortens long question lists", () => {
+    expect(questionList(["a", "b", "c"], 2)).toBe("a, b (+1)");
+    expect(questionList([])).toBe("–");
+    expect(hypothesisOutcomeText("rolled back")).toBe("Rolled back");
   });
 
   it.each([
     [false, "before"],
     [true, "after"],
-  ])(
-    "reports applied=%s as %s auto-modification",
-    async (applied, state) => {
-      window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
-      api.getGoldSetValidationJob.mockResolvedValue({ ...COMPLETED, applied });
-      api.fetchTurtleFromUrl.mockResolvedValue("");
-      const received = vi.fn();
-      render(
-        <GoldSetValidation
-          namespaceId="ns-1"
-          proposalId="p-1"
-          dialogOpen={false}
-          onDialogDismiss={() => {}}
-          readOnly={false}
-          onApplied={() => {}}
-          onAutoModificationState={received}
-        />,
-      );
-      await waitFor(() => expect(received).toHaveBeenLastCalledWith(state));
-    },
-  );
+  ])("reports applied=%s as %s auto-modification", async (applied, state) => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({ ...COMPLETED, applied });
+    api.fetchTurtleFromUrl.mockResolvedValue("");
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModificationState={received}
+      />,
+    );
+    await waitFor(() => expect(received).toHaveBeenLastCalledWith(state));
+  });
 
   it("has no before/after while no job has a result", () => {
     const received = vi.fn();

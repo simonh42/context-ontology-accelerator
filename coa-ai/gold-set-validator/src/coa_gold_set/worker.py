@@ -71,6 +71,75 @@ def _secret_value(arn: str) -> str:
     return str(boto3.client("secretsmanager", region_name=region).get_secret_value(SecretId=arn)["SecretString"])
 
 
+HYPOTHESIS_POLL_SECONDS = 15
+MAX_HYPOTHESES = 100  # the job row is one DynamoDB item (400 KB)
+MAX_NOTE_CHARS = 400
+
+
+def _hypothesis_rows(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The hypothesis log, trimmed to fit the job row."""
+    rows = []
+    for e in entries[-MAX_HYPOTHESES:]:
+        changed = list(e.get("changed") or [])
+        row = {
+            "id": e.get("hypothesis"),
+            "session": e.get("session"),
+            "at": e.get("at"),
+            "outcome": e.get("outcome"),
+            "note": " ".join(str(e.get("note") or "").split())[:MAX_NOTE_CHARS],
+            "tested": len(e.get("tested") or []),
+            "rechecked": len(e.get("guarded") or []),
+            "gained": list(e.get("gained") or [])[:60],
+            "lost": list(e.get("lost") or [])[:60],
+            "changed": [c.rsplit("/", 1)[0] for c in changed if "/" not in c][:12] or changed[:12],
+            "changed_count": len(changed),
+            "problems": [str(x)[:240] for x in (e.get("invalid") or [])[:4]],
+            "train_passed_after": e.get("train_passed_after"),
+        }
+        rows.append({k: v for k, v in row.items() if v not in (None, [], "")})
+    return rows
+
+
+class _HypothesisFeed:
+    """Publishes the hypothesis log to the job row while the agent works, so the console shows it live."""
+
+    def __init__(self, path: Path, publish) -> None:  # noqa: ANN001
+        """Watch ``path`` (hypotheses.jsonl) and call ``publish(rows)`` whenever it grows."""
+        self._path = path
+        self._publish = publish
+        self._seen = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self) -> _HypothesisFeed:
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self._stop.set()
+        self.poll()  # the last tries of the final run
+
+    def poll(self) -> None:
+        """Publish the log if it changed since the last call."""
+        try:
+            lines = [ln for ln in self._path.read_text("utf-8").splitlines() if ln.strip()]
+        except OSError:
+            return
+        if len(lines) == self._seen:
+            return
+        entries = []
+        for ln in lines:
+            with contextlib.suppress(ValueError):
+                entries.append(json.loads(ln))
+        self._publish(_hypothesis_rows(entries))
+        self._seen = len(lines)
+
+    def _run(self) -> None:
+        while not self._stop.wait(HYPOTHESIS_POLL_SECONDS):
+            with contextlib.suppress(Exception):  # retried next poll
+                self.poll()
+
+
 def _session_rows(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One row per kiro-cli run, including the one still running (no results yet)."""
     rows = []
@@ -167,7 +236,8 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         cache_path=out / "embeddings.jsonl",
         on_progress=on_progress,
     )
-    with _Heartbeat(lambda: update({"heartbeat": jobs.now()})):
+    feed = _HypothesisFeed(harness.harness_dir / "hypotheses.jsonl", lambda rows: update({"hypotheses": rows}))
+    with _Heartbeat(lambda: update({"heartbeat": jobs.now()})), feed:
         result = harness.run()
 
     run = out / "run"

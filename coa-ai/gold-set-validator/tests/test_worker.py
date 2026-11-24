@@ -157,3 +157,45 @@ def test_resolve_dialect_asks_the_executor_for_the_one_mapped_source() -> None:
 def test_resolve_dialect_falls_back_to_athena_on_error() -> None:
     with patch("coa_gold_set.executors.build_executor", side_effect=RuntimeError("no table")):
         assert worker._resolve_dialect(MagicMock(), NS, "") == "athena"
+
+
+def _entry(hid: str, **kw) -> dict:
+    return {
+        "hypothesis": hid,
+        "session": 1,
+        "at": "2026-11-24T17:00:00+00:00",
+        "outcome": "kept",
+        "note": "a\n  b",
+        "tested": ["q1", "q2"],
+        "guarded": ["q3"],
+        "gained": ["q1"],
+        "lost": [],
+        "changed": ["Demo", "TriplesMap_Demo/POM_Age/ObjectMap", "demo_age"],
+        "invalid": [],
+        "train_passed_after": 4,
+        **kw,
+    }
+
+
+def test_hypothesis_rows_trim_for_the_job_row() -> None:
+    (row,) = worker._hypothesis_rows([_entry("H1", note="x" * 900)])
+    assert row["id"] == "H1" and row["session"] == 1 and row["outcome"] == "kept"
+    assert row["tested"] == 2 and row["rechecked"] == 1 and row["gained"] == ["q1"]
+    assert row["changed"] == ["Demo", "demo_age"] and row["changed_count"] == 3
+    assert len(row["note"]) == worker.MAX_NOTE_CHARS
+    assert "lost" not in row and "problems" not in row  # empty lists are left out
+
+
+def test_hypothesis_feed_publishes_only_when_the_log_grows(tmp_path: Path) -> None:
+    log = tmp_path / "hypotheses.jsonl"
+    published: list[list[dict]] = []
+    feed = worker._HypothesisFeed(log, published.append)
+    feed.poll()  # no log yet
+    log.write_text(json.dumps(_entry("H1")) + "\n")
+    feed.poll()
+    feed.poll()
+    with log.open("a") as f:
+        f.write(json.dumps(_entry("H2", outcome="invalid", invalid=["UNSOURCED"])) + "\n")
+    feed.poll()
+    assert [[r["id"] for r in rows] for rows in published] == [["H1"], ["H1", "H2"]]
+    assert published[-1][1]["problems"] == ["UNSOURCED"]

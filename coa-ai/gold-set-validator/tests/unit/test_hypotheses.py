@@ -273,3 +273,11 @@ def test_find_command_uses_the_cached_index(tmp_path, monkeypatch, capsys):
     assert "value count: quest WHERE told = L1 -> 2137" in capsys.readouterr().out
     checker.run_find(tmp_path, "2137", "nope")
     assert "FIND REFUSED" in capsys.readouterr().out
+
+
+def test_each_try_is_filed_under_the_run_in_progress(tmp_path):
+    hyp.set_session(tmp_path, 3)
+    d = hyp.Decision("H1", "note", ["q1"], [], ["q1"], [], True)
+    hyp.record(tmp_path, d, {"train_passed_after": 1})
+    entry = hyp.read_log(tmp_path)[0]
+    assert entry["session"] == 3 and entry["at"].startswith("20")

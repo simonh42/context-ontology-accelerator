@@ -49,6 +49,7 @@ RESULTS_FILE = "results.json"
 LOG_FILE = "hypotheses.jsonl"
 INDEX_FILE = "value_index.json"
 HYPOTHESIS_NOTE = "hypothesis.md"
+SESSION_FILE = "session.txt"  # the kiro-cli run in progress, written by the harness
 MAX_LISTED_VALUES = 150  # values listed per column (and so threshold counts) up to this many distinct
 CODE_MAX = 12  # a column with at most this many distinct values is treated as a code
 MAX_PAIRS_PER_TABLE = 1500
@@ -530,10 +531,32 @@ def read_log(harness: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text("utf-8").splitlines() if line.strip()]
 
 
+def current_session(harness: Path) -> int | None:
+    """The number of the kiro-cli run in progress, when the harness recorded one."""
+    try:
+        return int((harness / SESSION_FILE).read_text("utf-8").strip())
+    except (OSError, ValueError):
+        return None
+
+
+def set_session(harness: Path, number: int) -> None:
+    """Record which kiro-cli run is in progress, so each try is filed under it."""
+    (harness / SESSION_FILE).write_text(str(number), encoding="utf-8")
+
+
 def record(harness: Path, d: Decision, scores: dict[str, Any]) -> None:
-    """Append one try to the hypothesis log."""
+    """Append one try to the hypothesis log, with the run it belongs to and when it was decided."""
+    from datetime import UTC, datetime
+
+    entry = {
+        **asdict(d),
+        "outcome": d.outcome,
+        "session": current_session(harness),
+        "at": datetime.now(UTC).isoformat(timespec="seconds"),
+        **scores,
+    }
     with (harness / LOG_FILE).open("a", encoding="utf-8") as f:
-        f.write(json.dumps({**asdict(d), "outcome": d.outcome, **scores}, default=str) + "\n")
+        f.write(json.dumps(entry, default=str) + "\n")
 
 
 def keep(harness: Path, ontology: str, r2rml: str, new_results: dict[str, dict[str, Any]]) -> None:

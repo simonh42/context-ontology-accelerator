@@ -183,6 +183,10 @@ operation GetGoldSetValidationJob {
         /// One entry per agent session.
         sessions: GoldSetSessionList
 
+        /// Every hypothesis the agent tested with `try`, in order, updated while
+        /// the job runs.
+        hypotheses: GoldSetHypothesisList
+
         /// One entry per gold question (present once the job completes).
         questions: GoldSetQuestionResultList
 
@@ -337,6 +341,56 @@ structure GoldSetSession {
 /// The sessions of a gold set job.
 list GoldSetSessionList {
     member: GoldSetSession
+}
+
+/// One hypothesis the agent tested: a change to the ontology, scored against
+/// the last kept version on the train questions it should affect.
+structure GoldSetHypothesis {
+    /// H1, H2, … in the order tested.
+    @required
+    id: String
+
+    /// The kiro-cli run (session number) it was tested in.
+    session: Integer
+
+    /// When it was decided (ISO 8601).
+    at: String
+
+    /// `kept` (more questions passed than failed), `rolled back`, or `invalid`
+    /// (a leak, a missing citation or a validation error; left for the agent to fix).
+    outcome: String
+
+    /// The agent's description of the hypothesis.
+    note: String
+
+    /// Train questions it was tested on.
+    tested: Integer
+
+    /// Passing questions re-checked because the change could break them.
+    rechecked: Integer
+
+    /// Questions that passed with it and failed before.
+    gained: StringList
+
+    /// Questions that failed with it and passed before.
+    lost: StringList
+
+    /// Ontology terms it changed (the first few).
+    changed: StringList
+
+    /// How many terms it changed.
+    changedCount: Integer
+
+    /// Why it was invalid.
+    problems: StringList
+
+    /// Train questions passing with every hypothesis kept so far.
+    trainPassedAfter: Integer
+}
+
+/// The hypotheses of a gold set job.
+list GoldSetHypothesisList {
+    member: GoldSetHypothesis
 }
 
 /// One gold question's verdict before and after.

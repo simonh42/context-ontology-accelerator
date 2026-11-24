@@ -227,6 +227,26 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
             )
             for s in job.get("sessions") or []
         ],
+        "hypotheses": [
+            _compact(
+                {
+                    "id": h.get("id"),
+                    "session": _int(h.get("session")),
+                    "at": h.get("at"),
+                    "outcome": h.get("outcome"),
+                    "note": h.get("note"),
+                    "tested": _int(h.get("tested")),
+                    "rechecked": _int(h.get("rechecked")),
+                    "gained": list(h.get("gained") or []),
+                    "lost": list(h.get("lost") or []),
+                    "changed": list(h.get("changed") or []),
+                    "changedCount": _int(h.get("changed_count")),
+                    "problems": list(h.get("problems") or []),
+                    "trainPassedAfter": _int(h.get("train_passed_after")),
+                }
+            )
+            for h in job.get("hypotheses") or []
+        ],
         "questions": [
             _compact(
                 {

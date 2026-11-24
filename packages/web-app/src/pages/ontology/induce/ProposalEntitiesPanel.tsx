@@ -8,7 +8,7 @@
  * its relationship/attribute counts. Selecting a class opens the side
  * panel with the class info + a list of its properties.
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import Badge from "@cloudscape-design/components/badge";
 import Box from "@cloudscape-design/components/box";
 import Button from "@cloudscape-design/components/button";
@@ -243,7 +243,9 @@ interface Props {
    * ``before`` (a result exists but is not applied) or ``after`` (it was applied).
    * Omitted when no run has finished, so there is only one version.
    */
-  autoModification?: "before" | "after";
+  autoModification?: "before" | "after" | "preview";
+  /** Rendered first in the header actions (the before/after version switch). */
+  headerExtra?: ReactNode;
   onEditEntity: (entity: TurtleEntity, index: number) => void;
   /** Called when the user saves edits to a class's Turtle in the side panel. */
   onUpdateEntityTurtle?: (entity: TurtleEntity, updatedBody: string) => void;
@@ -270,6 +272,7 @@ export function ProposalEntitiesPanel({
   r2rmlTurtle,
   isReadOnly,
   autoModification,
+  headerExtra,
   onEditEntity,
   onUpdateEntityTurtle,
   onUpdateTurtle,
@@ -407,6 +410,10 @@ export function ProposalEntitiesPanel({
             <Badge color="grey">{t("Before auto-modification")}</Badge>
           ) : autoModification === "after" ? (
             <Badge color="blue">{t("After auto-modification")}</Badge>
+          ) : autoModification === "preview" ? (
+            <Badge color="blue">
+              {t("After auto-modification, not applied")}
+            </Badge>
           ) : undefined
         }
         headerDescription={
@@ -418,24 +425,33 @@ export function ProposalEntitiesPanel({
               ? t(
                   "Includes the applied Validate via Gold Set changes. Select a class to view its relationships, attributes, and mappings.",
                 )
-              : t(
-                  "Select a class to view its relationships, attributes, and mappings.",
-                )
+              : autoModification === "preview"
+                ? t(
+                    "The ontology as Validate via Gold Set changed it, read-only until you apply it. Select a class to view its relationships, attributes, and mappings.",
+                  )
+                : t(
+                    "Select a class to view its relationships, attributes, and mappings.",
+                  )
         }
         headerActions={
-          !isReadOnly ? (
-            <Button
-              variant="inline-link"
-              onClick={() => {
-                if (selectedGroup) {
-                  const idx = entities.indexOf(selectedGroup.classEntity);
-                  onEditEntity(selectedGroup.classEntity, idx);
-                }
-              }}
-              disabled={!selectedGroup}
-            >
-              {t("Edit selected")}
-            </Button>
+          headerExtra || !isReadOnly ? (
+            <SpaceBetween direction="horizontal" size="xs" alignItems="center">
+              {headerExtra}
+              {!isReadOnly && (
+                <Button
+                  variant="inline-link"
+                  onClick={() => {
+                    if (selectedGroup) {
+                      const idx = entities.indexOf(selectedGroup.classEntity);
+                      onEditEntity(selectedGroup.classEntity, idx);
+                    }
+                  }}
+                  disabled={!selectedGroup}
+                >
+                  {t("Edit selected")}
+                </Button>
+              )}
+            </SpaceBetween>
           ) : undefined
         }
       >

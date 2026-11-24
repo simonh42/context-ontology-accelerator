@@ -235,6 +235,32 @@ class TestStart:
 
 
 class TestJobView:
+    def test_hypotheses_are_returned_in_camel_case(self, env: FakeJobs) -> None:
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {
+                "status": "running",
+                "hypotheses": [
+                    {"id": "H1", "session": 1, "outcome": "kept", "gained": ["q1"], "changed_count": 2},
+                    {"id": "H2", "outcome": "invalid", "problems": ["UNSOURCED"], "train_passed_after": 1},
+                ],
+            },
+        )
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["hypotheses"][0] == {
+            "id": "H1",
+            "session": 1,
+            "outcome": "kept",
+            "gained": ["q1"],
+            "lost": [],
+            "changed": [],
+            "changedCount": 2,
+            "problems": [],
+        }
+        assert body["hypotheses"][1]["trainPassedAfter"] == 1
+
     def test_completed_job_has_downloads_and_camel_case_fields(self, env: FakeJobs) -> None:
         job_id = _complete(env)
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()

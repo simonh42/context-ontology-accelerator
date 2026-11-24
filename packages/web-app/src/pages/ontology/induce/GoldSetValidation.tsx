@@ -26,6 +26,8 @@ import {
   getGoldSetValidationJob,
   startGoldSetConfirmation,
   startGoldSetValidation,
+  type GoldSetHypothesis,
+  type GoldSetHypothesisOutcome,
   type GoldSetJob,
   type GoldSetJobStatus,
   type GoldSetQuestionResult,
@@ -233,6 +235,147 @@ function GoldSetFileDiff({
   );
 }
 
+/** The auto-modified files of a completed job, as the proposal page shows them. */
+export interface AutoModifiedFiles {
+  turtle: string;
+  r2rml?: string;
+}
+
+const HYPOTHESIS_OUTCOME_TYPE: Record<
+  GoldSetHypothesisOutcome,
+  "success" | "stopped" | "error"
+> = {
+  kept: "success",
+  "rolled back": "stopped",
+  invalid: "error",
+};
+
+export function hypothesisOutcomeText(
+  outcome: GoldSetHypothesisOutcome | undefined,
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  if (outcome === "kept") return t("Kept");
+  if (outcome === "rolled back") return t("Rolled back");
+  if (outcome === "invalid") return t("Invalid");
+  return "";
+}
+
+/** `q1, q2 (+3 more)`: a question list short enough for a table cell. */
+export function questionList(ids: string[] | undefined, max = 6): string {
+  if (!ids?.length) return "–";
+  const shown = ids.slice(0, max).join(", ");
+  return ids.length > max ? `${shown} (+${ids.length - max})` : shown;
+}
+
+/**
+ * The hypotheses the agent tested with `try`, newest last: what it believed,
+ * whether the harness kept it, and which questions it won or lost. Refreshed with
+ * the job while it runs.
+ */
+export function GoldSetHypotheses({
+  hypotheses,
+}: {
+  hypotheses: GoldSetHypothesis[];
+}) {
+  const { t } = useAppI18n();
+  const kept = hypotheses.filter((h) => h.outcome === "kept").length;
+  return (
+    <Table
+      variant="embedded"
+      header={
+        <Header
+          variant="h3"
+          counter={hypotheses.length ? `(${hypotheses.length})` : undefined}
+          description={
+            hypotheses.length
+              ? t(
+                  "{kept} kept. Each is tested on the questions it should fix, and on passing questions it could break.",
+                  {
+                    kept,
+                  },
+                )
+              : undefined
+          }
+        >
+          {t("Hypotheses")}
+        </Header>
+      }
+      items={hypotheses}
+      wrapLines
+      empty={
+        <Box textAlign="center" color="text-body-secondary">
+          {t("No hypothesis tested yet.")}
+        </Box>
+      }
+      columnDefinitions={[
+        { id: "id", header: "ID", cell: (h) => h.id },
+        { id: "run", header: t("Run"), cell: (h) => h.session ?? "–" },
+        {
+          id: "outcome",
+          header: t("Outcome"),
+          cell: (h) =>
+            h.outcome ? (
+              <SpaceBetween size="xxs">
+                <StatusIndicator type={HYPOTHESIS_OUTCOME_TYPE[h.outcome]}>
+                  {hypothesisOutcomeText(h.outcome, t)}
+                </StatusIndicator>
+                {h.problems?.map((p) => (
+                  <Box key={p} variant="small" color="text-status-error">
+                    {p}
+                  </Box>
+                ))}
+              </SpaceBetween>
+            ) : (
+              "–"
+            ),
+        },
+        {
+          id: "hypothesis",
+          header: t("Hypothesis"),
+          cell: (h) => h.note || "–",
+        },
+        {
+          id: "changed",
+          header: t("Changed"),
+          cell: (h) =>
+            h.changed?.length
+              ? `${h.changed.join(", ")}${
+                  (h.changedCount ?? 0) > h.changed.length
+                    ? ` (+${(h.changedCount ?? 0) - h.changed.length})`
+                    : ""
+                }`
+              : "–",
+        },
+        {
+          id: "tested",
+          header: t("Tested"),
+          cell: (h) =>
+            t("{tested} + {rechecked} re-checked", {
+              tested: h.tested ?? 0,
+              rechecked: h.rechecked ?? 0,
+            }),
+        },
+        {
+          id: "gained",
+          header: t("Gained"),
+          cell: (h) => questionList(h.gained),
+        },
+        { id: "lost", header: t("Lost"), cell: (h) => questionList(h.lost) },
+        {
+          id: "passing",
+          header: t("Train passed"),
+          cell: (h) => h.trainPassedAfter ?? "–",
+        },
+        {
+          id: "at",
+          header: t("Decided"),
+          cell: (h) => (h.at ? new Date(h.at).toLocaleTimeString() : "–"),
+        },
+      ]}
+    />
+  );
+}
+
 export function GoldSetValidation({
   namespaceId,
   proposalId,
@@ -250,11 +393,12 @@ export function GoldSetValidation({
   readOnly: boolean;
   onApplied: () => void;
   /**
-   * Receives the completed job's auto-modified ontology Turtle (fetched once per
-   * job), an error message if it could not be fetched, or null when there is none.
+   * Receives the completed job's auto-modified ontology and R2RML Turtle (fetched
+   * once per job), an error message if they could not be fetched, or null when
+   * there is none.
    */
   onAutoModifiedOntology?: (
-    result: { turtle: string } | { error: string } | null,
+    result: AutoModifiedFiles | { error: string } | null,
   ) => void;
   /**
    * ``before`` while the latest completed job's result is not applied, ``after``
@@ -281,9 +425,14 @@ export function GoldSetValidation({
   // completed job, not once per URL.
   const autoModifiedCallback = useRef(onAutoModifiedOntology);
   autoModifiedCallback.current = onAutoModifiedOntology;
-  const autoModifiedUrl = useRef<string | undefined>(undefined);
+  const autoModifiedUrl = useRef<{ ontology?: string; r2rml?: string }>({});
   autoModifiedUrl.current =
-    job?.status === "completed" ? job.downloads?.ontologyUrl : undefined;
+    job?.status === "completed"
+      ? {
+          ontology: job.downloads?.ontologyUrl,
+          r2rml: job.downloads?.r2rmlUrl,
+        }
+      : {};
   const autoModifiedJob =
     job?.status === "completed" && job.downloads?.ontologyUrl
       ? job.jobId
@@ -291,15 +440,18 @@ export function GoldSetValidation({
   useEffect(() => {
     const notify = autoModifiedCallback.current;
     if (!notify) return;
-    const url = autoModifiedUrl.current;
+    const { ontology: url, r2rml: r2rmlUrl } = autoModifiedUrl.current;
     if (!autoModifiedJob || !url) {
       notify(null);
       return;
     }
     let cancelled = false;
-    fetchTurtleFromUrl(url)
-      .then((turtle) => {
-        if (!cancelled) autoModifiedCallback.current?.({ turtle });
+    Promise.all([
+      fetchTurtleFromUrl(url),
+      r2rmlUrl ? fetchTurtleFromUrl(r2rmlUrl) : Promise.resolve(undefined),
+    ])
+      .then(([turtle, r2rml]) => {
+        if (!cancelled) autoModifiedCallback.current?.({ turtle, r2rml });
       })
       .catch((e: Error) => {
         if (!cancelled) autoModifiedCallback.current?.({ error: e.message });
@@ -768,6 +920,10 @@ export function GoldSetValidation({
                   },
                 ]}
               />
+            )}
+            {(!!job.hypotheses?.length ||
+              (job.status === "running" && !!job.sessions?.length)) && (
+              <GoldSetHypotheses hypotheses={job.hypotheses ?? []} />
             )}
             {!!job.questions?.length && (
               <ExpandableSection
