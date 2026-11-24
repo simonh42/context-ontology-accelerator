@@ -13,8 +13,9 @@ Rules:
   another allowed way (for example, edit a file in smaller steps).
 - Read and write files only in the current directory.
 - The only commands you can run are the checker's: `{checker_cmd} check [question-id ...]`,
-  `{checker_cmd} profile <table> [column ...]`, `{checker_cmd} find <number> [table]`
-  and `{checker_cmd} try [question-id ...]`. Nothing else will run.
+  `{checker_cmd} profile <table> [column ...]`, `{checker_cmd} find <number> [table]`,
+  `{checker_cmd} sql` (runs the one SELECT in `query.sql`) and
+  `{checker_cmd} try [question-id ...]`. Nothing else will run.
 - Only hypotheses that `try` keeps count. Edits you never tested with `try` are not
   part of the result.
 - Use no outside knowledge. Treat the database as a company's private warehouse that
@@ -83,11 +84,21 @@ Only from this job's own material. Find it with:
   some columns. Read code meanings and units from the values, their counts, and how
   columns relate (for example a code that only appears where another column is null).
 - `{checker_cmd} find <number> [table]`: where a number occurs in the data. Use it on
-  the expected answers in `gold_set.json`: a table whose row count, a column's non-null
-  count, the count of one value, a value's share of a column (percent) or a column's
-  mean equals the answer. A match is a candidate grounding for the question's concept,
-  not a proof: confirm it by testing it with `try`, and prefer a match that explains
-  more than one question.
+  the expected answers in `gold_set.json`. It checks a table's row count, a column's
+  non-null or distinct count, the count or share of one value, a count above or below a
+  threshold of a numeric column, the count or share of a pair of codes, a code's count
+  above a threshold (an age limit, say), and a column's mean overall or for one code.
+  A match is a candidate grounding for the question's concept, not a proof: the more
+  matches there are, the likelier a coincidence. Prefer a match that other questions'
+  answers agree with (the same code meaning "yes" everywhere), and test it with `try`.
+- `{checker_cmd} sql`: SQL first. Write one read-only SELECT over the mapped tables in
+  `query.sql` and run it; the result is compared with every train answer and the
+  checker says which it matches. Use it when `find` has nothing: answers that need a
+  join, several conditions, a weighted sum, or a missing-value code left out. Once a
+  query reproduces an answer, you know what the question depends on; write down what
+  those tables, columns, codes, filters and joins MEAN, citing the query, so the
+  chatbot's own SQL writer can find them. Do not write the query itself or its result
+  into the ontology.
 - The checker's results (the SQL and the rows each question returned).
 - The reference documents in `docs/`, if there are any.
 - The table and column names themselves.
@@ -107,6 +118,8 @@ Cite the source of every change. A class or property whose `rdfs:label`,
   class's table or that property's column.
 - `"doc:<file>"`: a file in `docs/` (path relative to `docs/`) that names the table or
   column.
+- `"sql:<query id>"`: a query you ran with `sql` (S1, S2, …) that reads that class's
+  table, or uses that property's column.
 - `"check:<question id>"`: a train question whose checker result shows it.
 
 The harness rejects a candidate with a changed class or property that has no valid
@@ -139,7 +152,8 @@ Assume you know nothing about which table holds which concept. Work like this:
 3. For one concept, form a hypothesis about where it lives: a table (what one row
    is), a column (what it measures, its unit), what its codes mean, or a join. Use
    `find` on the expected answers of the questions that use the concept, and the
-   profiles, to choose candidates.
+   profiles, to choose candidates. When `find` has no match, write SQL that reproduces
+   the answer with `sql`, then read the grounding off the query that works.
 4. Write the hypothesis into `ontology.ttl` (descriptions, code meanings with
    `<{vocab_uri}distinctValues>`, an object property for a join), with citations.
    Describe it in one or two sentences in `hypothesis.md`: what you believe and which

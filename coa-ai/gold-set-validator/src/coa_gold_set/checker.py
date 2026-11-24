@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from . import hypotheses as hyp
+from . import sqlfirst
 from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, QuestionResult
 from .executors import Target
@@ -169,6 +170,36 @@ def _setup(harness: Path) -> tuple[Target, Schema, list[GoldQuestion], dict[str,
     return Target.model_validate(config["target"]), schema, train, config
 
 
+def run_sql(workspace: Path, harness: Path) -> int:
+    """SQL first: run the agent's read-only query in query.sql and match it against the train answers."""
+    target, schema, train, _ = _setup(harness)
+    try:
+        sql = sqlfirst.read_query(workspace)
+        # The firewall logs to stdout; keep that out of what the agent reads.
+        with (harness / "checker.log").open("a", encoding="utf-8") as log, contextlib.redirect_stdout(log):
+            tables, columns = sqlfirst.check_query(sql, schema, target.dialect, target.namespace or "")
+    except sqlfirst.QueryRefused as e:
+        print(f"SQL REFUSED: {e}")
+        return 0
+    try:
+        with (harness / "checker.log").open("a", encoding="utf-8") as log, contextlib.redirect_stdout(log):
+            result_columns, rows, cut = sqlfirst.run_query(target, schema, sql, tables)
+    except Exception as e:  # noqa: BLE001 — a database error is the agent's to fix
+        print(f"SQL FAILED: {type(e).__name__}: {str(e)[:500]}")
+        return 0
+    from .grounding import read_evidence
+
+    qid = sqlfirst.next_query_id(read_evidence(harness))
+    matches = sqlfirst.matching_answers(result_columns, rows, train)
+    text = sqlfirst.render(qid, sql, result_columns, rows, cut, matches)
+    log_evidence(
+        harness,
+        {"kind": "sql", "id": qid, "tables": tables, "columns": columns, "matches": matches, "text": text},
+    )
+    print(text, end="")
+    return 0
+
+
 def run_find(harness: Path, number_text: str, table: str | None) -> int:
     """Where a number (typically a train answer) occurs in the data."""
     target, schema, _, _ = _setup(harness)
@@ -291,9 +322,10 @@ def main(argv: list[str] | None = None) -> int:
         "usage: python -m coa_gold_set.checker check [question-id ...]\n"
         "       python -m coa_gold_set.checker profile <table> [column ...]\n"
         "       python -m coa_gold_set.checker find <number> [table]\n"
+        "       python -m coa_gold_set.checker sql   (runs the SELECT in query.sql)\n"
         "       python -m coa_gold_set.checker try [question-id ...]"
     )
-    commands = ("check", "profile", "find", "try")
+    commands = ("check", "profile", "find", "sql", "try")
     if not args or args[0] not in commands or (args[0] in ("profile", "find") and len(args) < 2):
         print(usage, file=sys.stderr)
         return 2
@@ -306,6 +338,8 @@ def main(argv: list[str] | None = None) -> int:
     configure(Path(harness) / "checker.log")
     if args[0] == "find":
         return run_find(Path(harness), args[1], args[2] if len(args) > 2 else None)
+    if args[0] == "sql":
+        return run_sql(Path.cwd(), Path(harness))
     if args[0] == "try":
         return run_try(Path.cwd(), Path(harness), args[1:])
     if args[0] == "profile":

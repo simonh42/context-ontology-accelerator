@@ -11,10 +11,15 @@ hypothesis that answers more questions correctly is kept; one that does not is
 rolled back, and the agent tries something else.
 
 ``find <number>``  Answer-guided search. Where does a train answer occur in the
-                   data: a table's row count, a column's non-null count or number
-                   of distinct values, the count of one value, a value's share of a
-                   column (percent), or a column's mean. A match is a candidate
-                   grounding, never a proof: a count can match by coincidence.
+                   data: a table's row count, a column's non-null or distinct count,
+                   the count or share of one value, a count above or below a
+                   threshold, the count or share of a pair of codes, a code's count
+                   above a threshold of a numeric column, a mean overall or for one
+                   code. A match is a candidate grounding, never a proof.
+``sql``            SQL first: run the read-only SELECT in ``query.sql`` against the
+                   mapped tables and say which train answers its result matches, so
+                   the agent can find the conditions and joins an answer needs and
+                   then write down what they mean.
 ``try [ids]``      Score the workspace ontology against the last accepted one on the
                    named train questions, plus the passing questions its change could
                    break (those whose SQL reads a table the change touches). Kept when
@@ -44,48 +49,112 @@ RESULTS_FILE = "results.json"
 LOG_FILE = "hypotheses.jsonl"
 INDEX_FILE = "value_index.json"
 HYPOTHESIS_NOTE = "hypothesis.md"
-MAX_LISTED_VALUES = 60
+MAX_LISTED_VALUES = 150  # values listed per column (and so threshold counts) up to this many distinct
+CODE_MAX = 12  # a column with at most this many distinct values is treated as a code
+MAX_PAIRS_PER_TABLE = 1500
+MAX_MEAN_COLUMNS = 40
+INDEX_CONCURRENCY = 8
+MIN_COMBINATION_COUNT = 20  # below this, combinations match by coincidence too often to show
+MIN_SHARE_BASE = 200  # a combination share needs at least this many rows behind it (small bases fit anything)
 MAX_FIND_MATCHES = 40
+# A decimal answer with more combination matches than this gets none shown: they are noise.
+MAX_DECIMAL_COMBINATIONS = 5
+_SINGLE_KINDS = ("value count", "value share %", "threshold", "mean", "non-null", "distinct", "rows")
 
 
 # ── Value index (for find) ──────────────────────────────────────────────
 
 
-def build_value_index(target: Target, schema: Schema) -> dict[str, Any]:
-    """Row counts, and per column: non-null count, distinct count, mean, and value counts when few."""
+def _numeric(text: str | None) -> float | None:
+    if text is None:
+        return None
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) else None
+
+
+async def _build_index(target: Target, schema: Schema) -> dict[str, Any]:
     executor = build_executor(target)
     dialect = target.dialect
+    gate = asyncio.Semaphore(INDEX_CONCURRENCY)
 
-    def run(sql: str, datasource: str) -> list[dict[str, Any]]:
-        result = asyncio.run(
-            executor.execute(
-                sql, namespace=target.namespace or "", data_source_id=datasource, max_rows=1000, timeout_seconds=60
+    async def run(sql: str, datasource: str) -> list[dict[str, Any]]:
+        async with gate:
+            result = await executor.execute(
+                sql, namespace=target.namespace or "", data_source_id=datasource, max_rows=10_000, timeout_seconds=60
             )
-        )
         return [dict(r) for r in result.rows]
+
+    async def column(src: str, ds: str, col: str) -> tuple[str, dict[str, Any]]:
+        q = _quote(col, dialect)
+        agg = (await run(f"SELECT count({q}) AS present, count(DISTINCT {q}) AS d FROM {src}", ds))[0]
+        entry: dict[str, Any] = {"present": int(agg["present"] or 0), "distinct": int(agg["d"] or 0)}
+        try:
+            mean = (await run(f"SELECT avg({q}) AS m FROM {src}", ds))[0]["m"]
+            entry["mean"] = float(mean) if mean is not None else None
+        except Exception:  # noqa: BLE001 — a text column has no mean
+            entry["mean"] = None
+        if entry["distinct"] <= MAX_LISTED_VALUES:
+            values = await run(f"SELECT {q} AS value, count(*) AS n FROM {src} GROUP BY {q} ORDER BY count(*) DESC", ds)
+            entry["values"] = [[None if v["value"] is None else str(v["value"]), int(v["n"])] for v in values]
+        return col, entry
+
+    async def pair(src: str, ds: str, a: str, b: str) -> list[Any]:
+        qa, qb = _quote(a, dialect), _quote(b, dialect)
+        rows = await run(f"SELECT {qa} AS a, {qb} AS b, count(*) AS n FROM {src} GROUP BY {qa}, {qb}", ds)
+        cells = [
+            [None if r["a"] is None else str(r["a"]), None if r["b"] is None else str(r["b"]), int(r["n"])]
+            for r in rows
+        ]
+        return [a, b, cells]
+
+    async def means(src: str, ds: str, a: str, numeric: list[str]) -> list[Any]:
+        qa = _quote(a, dialect)
+        avgs = ", ".join(f"avg({_quote(n, dialect)}) AS m{i}" for i, n in enumerate(numeric))
+        rows = await run(f"SELECT {qa} AS a, {avgs} FROM {src} GROUP BY {qa}", ds)
+        out = []
+        for r in rows:
+            if r["a"] is None:
+                continue
+            out.append(
+                [
+                    str(r["a"]),
+                    {n: (float(r[f"m{i}"]) if r[f"m{i}"] is not None else None) for i, n in enumerate(numeric)},
+                ]
+            )
+        return [a, out]
 
     tables: dict[str, Any] = {}
     for name, t in sorted(schema.tables.items()):
         src = _quote(name, dialect)
-        rows = int(run(f"SELECT count(*) AS n FROM {src}", t.datasource)[0]["n"])
-        cols: dict[str, Any] = {}
-        for col in t.columns:
-            q = _quote(col, dialect)
-            agg = run(f"SELECT count({q}) AS present, count(DISTINCT {q}) AS d FROM {src}", t.datasource)[0]
-            entry: dict[str, Any] = {"present": int(agg["present"] or 0), "distinct": int(agg["d"] or 0)}
-            try:
-                mean = run(f"SELECT avg({q}) AS m FROM {src}", t.datasource)[0]["m"]
-                entry["mean"] = float(mean) if mean is not None else None
-            except Exception:  # noqa: BLE001 — a text column has no mean
-                entry["mean"] = None
-            if entry["distinct"] <= MAX_LISTED_VALUES:
-                values = run(
-                    f"SELECT {q} AS value, count(*) AS n FROM {src} GROUP BY {q} ORDER BY count(*) DESC", t.datasource
-                )
-                entry["values"] = [[None if v["value"] is None else str(v["value"]), int(v["n"])] for v in values]
-            cols[col] = entry
-        tables[name] = {"rows": rows, "columns": cols}
+        rows = int((await run(f"SELECT count(*) AS n FROM {src}", t.datasource))[0]["n"])
+        cols = dict(await asyncio.gather(*(column(src, t.datasource, c) for c in t.columns)))
+        codes = [c for c, e in cols.items() if 1 < e["distinct"] <= CODE_MAX]
+        ranged = [
+            c for c, e in cols.items() if e.get("mean") is not None and CODE_MAX < e["distinct"] <= MAX_LISTED_VALUES
+        ]
+        numeric = [c for c, e in cols.items() if e.get("mean") is not None and e["distinct"] > CODE_MAX]
+        wanted = [(a, b) for i, a in enumerate(codes) for b in codes[i + 1 :]] + [(a, b) for a in codes for b in ranged]
+        pairs = await asyncio.gather(*(pair(src, t.datasource, a, b) for a, b in wanted[:MAX_PAIRS_PER_TABLE]))
+        group_means = (
+            await asyncio.gather(*(means(src, t.datasource, a, numeric[:MAX_MEAN_COLUMNS]) for a in codes))
+            if numeric
+            else []
+        )
+        tables[name] = {"rows": rows, "columns": cols, "pairs": list(pairs), "means": list(group_means)}
     return {"tables": tables}
+
+
+def build_value_index(target: Target, schema: Schema) -> dict[str, Any]:
+    """Per table: row count; per column: non-null and distinct counts, mean, value counts.
+
+    For code columns (few distinct values) also the counts of every pair of codes, the
+    counts of every code by each value of a ranged numeric column (for thresholds such
+    as an age limit), and the mean of every numeric column for each code.
+    """
+    return asyncio.run(_build_index(target, schema))
 
 
 def load_value_index(harness: Path, target: Target, schema: Schema) -> dict[str, Any]:
@@ -104,63 +173,249 @@ class Match:
 
     kind: str
     table: str
-    column: str | None
-    value: str | None
+    where: str  # the condition, e.g. "c1 = L1 AND age >= 18"
     found: float
     detail: str
 
+    @property
+    def column(self) -> str | None:
+        """The first column the condition names (for single-column matches)."""
+        head = self.where.split(" ", 1)[0]
+        return head or None
+
     def line(self) -> str:
         """One line for the report."""
-        where = self.table + (f".{self.column}" if self.column else "")
-        val = f" = {self.value}" if self.value is not None else ""
-        return f"- {self.kind}: {where}{val} -> {self.found:g} ({self.detail})"
+        if self.where.startswith("avg("):
+            return f"- {self.kind}: {self.table}: {self.where} -> {self.found:g} ({self.detail})"
+        where = f" WHERE {self.where}" if self.where else ""
+        return f"- {self.kind}: {self.table}{where} -> {self.found:g} ({self.detail})"
 
 
 def _close(a: float, b: float) -> bool:
     return abs(a - b) <= max(0.05, 0.001 * abs(b))
 
 
+# Most specific first; table sizes last.
+_ORDER = [
+    "value count",
+    "value share %",
+    "two codes",
+    "code and threshold",
+    "threshold",
+    "share among code",
+    "share above threshold",
+    "mean",
+    "mean for code",
+    "non-null",
+    "distinct",
+    "rows",
+]
+
+
+def _single(tname: str, t: dict[str, Any], number: float, is_count: bool) -> list[Match]:
+    out: list[Match] = []
+    if is_count and t["rows"] == number:
+        out.append(Match("rows", tname, "", t["rows"], "rows in the table"))
+    for col, c in t["columns"].items():
+        if is_count and c["present"] == number and c["present"] != t["rows"]:
+            out.append(Match("non-null", tname, f"{col} IS NOT NULL", c["present"], f"of {t['rows']} rows"))
+        if is_count and c["distinct"] == number and c["distinct"] > 1:
+            out.append(Match("distinct", tname, col, c["distinct"], "distinct values"))
+        if c.get("mean") is not None and not is_count and _close(c["mean"], number):
+            out.append(Match("mean", tname, col, round(c["mean"], 4), "mean of the column"))
+        values = [(v, n) for v, n in c.get("values") or [] if v is not None]
+        for value, n in values:
+            if is_count and n == number:
+                out.append(Match("value count", tname, f"{col} = {value}", n, f"of {c['present']} non-null rows"))
+            if c["present"] and (not is_count or number <= 100):
+                share = 100.0 * n / c["present"]
+                if _close(share, number) and not (is_count and n == number):
+                    out.append(
+                        Match("value share %", tname, f"{col} = {value}", round(share, 3), f"{n} of {c['present']}")
+                    )
+        numeric = sorted((x, n) for v, n in values if (x := _numeric(v)) is not None)
+        if is_count and number >= MIN_COMBINATION_COUNT and len(numeric) > CODE_MAX:
+            total = sum(n for _, n in numeric)
+            below = 0
+            for x, n in numeric:
+                if total - below == number:
+                    out.append(Match("threshold", tname, f"{col} >= {x:g}", number, f"of {total} non-null rows"))
+                below += n
+                if below == number:
+                    out.append(Match("threshold", tname, f"{col} <= {x:g}", number, f"of {total} non-null rows"))
+    return out
+
+
+def _combinations(tname: str, t: dict[str, Any], number: float, is_count: bool) -> list[Match]:
+    out: list[Match] = []
+    combos_allowed = not is_count or number >= MIN_COMBINATION_COUNT
+    if not combos_allowed:
+        return out
+    for a, b, cells in t.get("pairs") or []:
+        b_is_code = 1 < t["columns"][b]["distinct"] <= CODE_MAX
+        by_b: dict[str | None, dict[str | None, int]] = {}
+        for va, vb, n in cells:
+            by_b.setdefault(vb, {})[va] = n
+        if b_is_code:
+            by_a: dict[str | None, dict[str | None, int]] = {}
+            for va, vb, n in cells:
+                by_a.setdefault(va, {})[vb] = n
+            for va, row in by_a.items():
+                if va is None:
+                    continue
+                present = sum(n for vb, n in row.items() if vb is not None)
+                for vb, n in row.items():
+                    if vb is not None and present >= MIN_SHARE_BASE and (not is_count or number <= 100):
+                        share = 100.0 * n / present
+                        if _close(share, number):
+                            out.append(
+                                Match(
+                                    "share among code",
+                                    tname,
+                                    f"{b} = {vb} AMONG {a} = {va}",
+                                    round(share, 3),
+                                    f"{n} of {present}",
+                                )
+                            )
+            for vb, row in by_b.items():
+                if vb is None:
+                    continue
+                present = sum(n for va, n in row.items() if va is not None)
+                for va, n in row.items():
+                    if va is None:
+                        continue
+                    if is_count and n == number:
+                        out.append(
+                            Match("two codes", tname, f"{a} = {va} AND {b} = {vb}", n, f"of {present} with {b} = {vb}")
+                        )
+                    if (
+                        present >= MIN_SHARE_BASE
+                        and (not is_count or number <= 100)
+                        and _close(100.0 * n / present, number)
+                    ):
+                        out.append(
+                            Match(
+                                "share among code",
+                                tname,
+                                f"{a} = {va} AMONG {b} = {vb}",
+                                round(100.0 * n / present, 3),
+                                f"{n} of {present}",
+                            )
+                        )
+            continue
+        # b is a ranged numeric column: counts of each code of a above / below a threshold of b.
+        xs = sorted((x, vb) for vb in by_b if (x := _numeric(vb)) is not None)
+        codes_a = {va for row in by_b.values() for va in row if va is not None}
+        for va in codes_a:
+            counts = [(x, by_b[vb].get(va, 0)) for x, vb in xs]
+            allrows = [(x, sum(n for k, n in by_b[vb].items() if k is not None)) for x, vb in xs]
+            total = sum(n for _, n in counts)
+            total_all = sum(n for _, n in allrows)
+            below = below_all = 0
+            for (x, n), (_, n_all) in zip(counts, allrows, strict=True):
+                above, above_all = total - below, total_all - below_all
+                if is_count and above == number:
+                    out.append(
+                        Match(
+                            "code and threshold",
+                            tname,
+                            f"{a} = {va} AND {b} >= {x:g}",
+                            above,
+                            f"of {above_all} with {b} >= {x:g}",
+                        )
+                    )
+                if (
+                    above_all >= MIN_SHARE_BASE
+                    and (not is_count or number <= 100)
+                    and _close(100.0 * above / above_all, number)
+                ):
+                    out.append(
+                        Match(
+                            "share above threshold",
+                            tname,
+                            f"{a} = {va} AMONG {b} >= {x:g}",
+                            round(100.0 * above / above_all, 3),
+                            f"{above} of {above_all}",
+                        )
+                    )
+                below += n
+                below_all += n_all
+                if is_count and below == number:
+                    out.append(
+                        Match(
+                            "code and threshold",
+                            tname,
+                            f"{a} = {va} AND {b} <= {x:g}",
+                            below,
+                            f"of {below_all} with {b} <= {x:g}",
+                        )
+                    )
+    if not is_count:
+        for a, groups in t.get("means") or []:
+            for va, cols in groups:
+                for col, m in cols.items():
+                    if m is not None and _close(m, number):
+                        out.append(
+                            Match(
+                                "mean for code",
+                                tname,
+                                f"avg({col}) WHERE {a} = {va}",
+                                round(m, 4),
+                                "mean for that code",
+                            )
+                        )
+    return out
+
+
 def find(index: dict[str, Any], number: float, table: str | None = None) -> list[Match]:
-    """Every place ``number`` occurs, most specific first (value counts before table sizes)."""
+    """Every place ``number`` occurs, most specific first."""
     out: list[Match] = []
     is_count = float(number).is_integer() and number >= 0
     for tname, t in index["tables"].items():
         if table and tname != table:
             continue
-        if is_count and t["rows"] == number:
-            out.append(Match("rows", tname, None, None, t["rows"], "rows in the table"))
-        for col, c in t["columns"].items():
-            if is_count and c["present"] == number and c["present"] != t["rows"]:
-                out.append(Match("non-null", tname, col, None, c["present"], f"of {t['rows']} rows are not null"))
-            if is_count and c["distinct"] == number and c["distinct"] > 1:
-                out.append(Match("distinct", tname, col, None, c["distinct"], "distinct values"))
-            if c.get("mean") is not None and not is_count and _close(c["mean"], number):
-                out.append(Match("mean", tname, col, None, round(c["mean"], 4), "mean of the column"))
-            for value, n in c.get("values") or []:
-                if value is None:
-                    continue
-                if is_count and n == number:
-                    out.append(Match("value count", tname, col, value, n, f"of {c['present']} non-null rows"))
-                if c["present"] and (not is_count or number <= 100):
-                    share = 100.0 * n / c["present"]
-                    if _close(share, number) and not (is_count and n == number):
-                        out.append(Match("value share %", tname, col, value, round(share, 3), f"{n} of {c['present']}"))
-    order = {"value count": 0, "value share %": 1, "mean": 2, "non-null": 3, "distinct": 4, "rows": 5}
-    out.sort(key=lambda m: (order[m.kind], m.table, m.column or ""))
+        out += _single(tname, t, number, is_count)
+        out += _combinations(tname, t, number, is_count)
+    out.sort(key=lambda m: (_ORDER.index(m.kind), m.table, m.where))
     return out
 
 
 def render_find(number: float, matches: list[Match]) -> str:
     """The report the agent reads."""
     if not matches:
-        return (
-            f"FIND {number:g}: no single column, value or table matches. The answer may need a filter on "
-            "another column (an age limit, a non-null reading, a join) or a weighted sum.\n"
+        hint = (
+            " Counts below 20 are not searched in combinations (too many coincidences)."
+            if float(number).is_integer() and number < MIN_COMBINATION_COUNT
+            else ""
         )
-    lines = [f"FIND {number:g}: {len(matches)} match(es). Each is a candidate, not a proof; test it with try."]
-    lines += [m.line() for m in matches[:MAX_FIND_MATCHES]]
-    if len(matches) > MAX_FIND_MATCHES:
-        lines.append(f"… {len(matches) - MAX_FIND_MATCHES} more; pass a table to narrow")
+        return (
+            f"FIND {number:g}: no single column, value, pair of codes, threshold or group mean matches.{hint} "
+            "The answer may need a join, a weighted sum or several conditions: write candidate SQL in "
+            "query.sql and run `sql` to test it.\n"
+        )
+    singles = [m for m in matches if m.kind in _SINGLE_KINDS]
+    combos = [m for m in matches if m.kind not in _SINGLE_KINDS]
+    suppressed = 0
+    if not float(number).is_integer() and len(combos) > MAX_DECIMAL_COMBINATIONS:
+        # A one-decimal share or mean is hit by chance among thousands of code combinations.
+        suppressed, combos = len(combos), []
+    shown = singles + combos
+    if not shown:
+        return (
+            f"FIND {number:g}: no single column, value or threshold matches, and {suppressed} combination "
+            "matches were left out as likely coincidences (too many to be informative). The answer probably needs "
+            "a join, several conditions or a weighted sum: write candidate SQL in query.sql and run `sql`.\n"
+        )
+    lines = [
+        f"FIND {number:g}: {len(shown)} match(es), {len(combos)} of them combinations. Each is a "
+        "candidate, not a proof: the more matches, the likelier a coincidence. Prefer one that other answers "
+        "agree with, and test it with try."
+    ]
+    if suppressed:
+        lines.append(f"({suppressed} combination matches left out as likely coincidences; use `sql` to test one.)")
+    lines += [m.line() for m in shown[:MAX_FIND_MATCHES]]
+    if len(shown) > MAX_FIND_MATCHES:
+        lines.append(f"… {len(shown) - MAX_FIND_MATCHES} more; pass a table to narrow")
     return "\n".join(lines) + "\n"
 
 

@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -40,7 +41,7 @@ from .diff import diff_turtle, find_leaks
 from .evaluator import Evaluation, Evaluator, tier1_findings
 from .executors import Target
 from .gold_set import GoldSet
-from .grounding import DOCS_DIR, Grounding, evaluate_grounding
+from .grounding import DOCS_DIR, Grounding, evaluate_grounding, read_schema
 from .prompts import AGENT_RULES, DOCS_SECTION, FEEDBACK, STALL_NUDGE, TASK
 from .sandbox import EmbeddingCache
 
@@ -268,6 +269,8 @@ class Harness:
             r2rml,
             {r.qid: {"passed": r.passed, "sql": r.sql} for r in before.evaluation.results if r.qid in train_ids},
         )
+        self._progress("indexing the data for find")
+        self._build_value_index()
         _log(f"before: {before.summary(n_train)}; holdout {len(before.holdout_passed)}/{len(self.gold.holdout)}")
         best: tuple[Verdict, str, str] = (before, onto, r2rml)
         sessions: list[dict[str, Any]] = []
@@ -293,6 +296,16 @@ class Harness:
         result = RunResult(self.out, n_train, before, verdict, sessions)
         self._write_outputs(result, fixed_onto, fixed_r2rml)
         return result
+
+    def _build_value_index(self) -> None:
+        """Build find's value index before the agent starts, so its first find does not wait for it."""
+        started = time.monotonic()
+        try:
+            with (self.harness_dir / "checker.log").open("a", encoding="utf-8") as log, contextlib.redirect_stdout(log):
+                hyp.load_value_index(self.harness_dir, self.target, read_schema(self.original[1]))
+            _log(f"value index built in {time.monotonic() - started:.0f}s")
+        except Exception as e:  # noqa: BLE001 — find then builds it on first use and reports any error
+            _log(f"value index not built ({type(e).__name__}: {str(e)[:200]})")
 
     def _progress(self, phase: str, *, best: Verdict | None = None, sessions: list | None = None) -> None:
         """Report a progress snapshot (best effort: a failing callback never stops the run)."""

@@ -273,8 +273,10 @@ def _evidence_ok(
     profiled: set[tuple[str, str | None]],
     checked: set[str],
     train_ids: set[str],
+    queries: dict[str, dict[str, Any]] | None = None,
 ) -> str | None:
     """None when the citation supports the term; otherwise why not."""
+    queries = queries or {}
     kind, _, ref = cite.partition(":")
     ref = ref.strip()
     if kind == "doc":
@@ -297,13 +299,24 @@ def _evidence_ok(
             if table != t_table or (col is not None and t_column is not None and col != t_column):
                 return f"profile:{ref} is about a different table or column"
         return None
+    if kind == "sql":
+        entry = queries.get(ref)
+        if entry is None:
+            return f"sql:{ref} was never run"
+        if term is not None:
+            t_table, t_column = term
+            if t_table not in entry["tables"]:
+                return f"sql:{ref} does not read {t_table}"
+            if t_column is not None and t_column not in entry["columns"]:
+                return f"sql:{ref} does not use column {t_column}"
+        return None
     if kind == "check":
         if ref not in train_ids:
             return f"check:{ref} is not a train question"
         if ref not in checked:
             return f"check:{ref}: the checker never ran that question"
         return None
-    return f"{cite!r} is not doc:, profile: or check:"
+    return f"{cite!r} is not doc:, profile:, sql: or check:"
 
 
 def find_unsourced(
@@ -320,6 +333,7 @@ def find_unsourced(
     after.parse(data=candidate_turtle, format="turtle")
     profiled: set[tuple[str, str | None]] = set()
     checked: set[str] = set()
+    queries: dict[str, dict[str, Any]] = {}
     for e in evidence_log:
         if e.get("kind") == "profile":
             cols = e.get("columns") or []
@@ -329,6 +343,8 @@ def find_unsourced(
                 profiled.add((e["table"], None))
         elif e.get("kind") == "check":
             checked |= set(e.get("qids") or [])
+        elif e.get("kind") == "sql":
+            queries[str(e.get("id"))] = {"tables": e.get("tables") or [], "columns": e.get("columns") or []}
 
     def descriptive(g: Graph, s: URIRef) -> set[tuple[URIRef, Any]]:
         return {(p, o) for p, o in g.predicate_objects(s) if p in DESCRIPTIVE}
@@ -346,7 +362,7 @@ def find_unsourced(
             out.append((_local(s), "changed without a coa:evidence source"))
             continue
         term = schema.terms.get(s)
-        problems = [_evidence_ok(c, term, docs, profiled, checked, train_ids) for c in cites]
+        problems = [_evidence_ok(c, term, docs, profiled, checked, train_ids, queries) for c in cites]
         if all(problems):
             out.append((_local(s), "; ".join(p for p in problems if p)))
     return out
@@ -399,7 +415,8 @@ def render_grounding(g: Grounding, limit: int = 20) -> list[str]:
     if g.unsourced:
         lines.append(
             f"UNSOURCED CHANGES ({len(g.unsourced)}) — every class or property whose description, labels or values "
-            'you change needs coa:evidence "doc:<file>", "profile:<table>[.<column>]" or "check:<question id>". '
+            'you change needs coa:evidence "doc:<file>", "profile:<table>[.<column>]", "sql:<query id>" or '
+            '"check:<question id>". '
             "The candidate is rejected:"
         )
         lines += [f"  - {subject}: {why}" for subject, why in g.unsourced[:limit]]

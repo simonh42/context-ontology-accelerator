@@ -34,23 +34,84 @@ INDEX = {
 
 class TestFind:
     def test_value_count_comes_first(self):
-        kinds = [(m.kind, m.table, m.column, m.value) for m in hyp.find(INDEX, 2137)]
-        assert kinds == [("value count", "quest", "told", "L1")]
+        kinds = [(m.kind, m.table, m.where) for m in hyp.find(INDEX, 2137)]
+        assert kinds == [("value count", "quest", "told = L1")]
 
     def test_row_count_mean_and_share(self):
         assert [(m.kind, m.table) for m in hyp.find(INDEX, 9254)] == [("rows", "demo")]
         assert [(m.kind, m.column) for m in hyp.find(INDEX, 121.8)] == [("mean", "bp")]
-        share = [(m.kind, m.value) for m in hyp.find(INDEX, 34.7)]
-        assert share == [("value share %", "L1")]
+        share = [(m.kind, m.where) for m in hyp.find(INDEX, 34.7)]
+        assert share == [("value share %", "told = L1")]
 
     def test_table_filter_and_no_match(self):
         assert hyp.find(INDEX, 2137, "demo") == []
         assert "no single column" in hyp.render_find(5, [])
+        assert "Counts below 20" in hyp.render_find(5, [])
 
     def test_parse_number(self):
         assert hyp.parse_number("15,560") == 15560
         with pytest.raises(ValueError):
             hyp.parse_number("nan")
+
+
+# A table with a code (sex), a ranged numeric (age, 10 distinct values) and a code (told).
+COMBO = {
+    "tables": {
+        "p": {
+            "rows": 100,
+            "columns": {
+                "sex": {"present": 100, "distinct": 2, "mean": 1.5},
+                "told": {"present": 100, "distinct": 2, "mean": 1.7},
+                "age": {"present": 100, "distinct": 13, "mean": 40.0},
+                "sbp": {"present": 90, "distinct": 80, "mean": 120.0},
+            },
+            "pairs": [
+                ["sex", "told", [["1", "1", 21], ["1", "2", 29], ["2", "1", 9], ["2", "2", 41]]],
+                # age 10..70 in steps of 5, two codes of told
+                [
+                    "told",
+                    "age",
+                    [["1", str(a), 3 if a >= 20 else 0] for a in range(10, 75, 5)]
+                    + [["2", str(a), 4] for a in range(10, 75, 5)],
+                ],
+            ],
+            "means": [["sex", [["1", {"sbp": 126.7}], ["2", {"sbp": 121.8}]]]],
+        }
+    }
+}
+
+
+class TestCombinations:
+    def test_two_codes_rank_before_thresholds(self):
+        found = [(m.kind, m.where) for m in hyp.find(COMBO, 21)]
+        assert found[0] == ("two codes", "sex = 1 AND told = 1")
+        assert {k for k, _ in found[1:]} == {"code and threshold"}
+
+    def test_share_among_a_code(self, monkeypatch):
+        monkeypatch.setattr(hyp, "MIN_SHARE_BASE", 0)
+        assert ("share among code", "told = 1 AMONG sex = 1") in [(m.kind, m.where) for m in hyp.find(COMBO, 42.0)]
+
+    def test_code_above_a_threshold(self):
+        # told = 1 and age >= 20: 3 people at each of 11 ages from 20 to 70
+        found = [(m.kind, m.where) for m in hyp.find(COMBO, 33)]
+        assert ("code and threshold", "told = 1 AND age >= 20") in found
+
+    def test_mean_for_a_code(self):
+        assert [(m.kind, m.where) for m in hyp.find(COMBO, 121.8)] == [("mean for code", "avg(sbp) WHERE sex = 2")]
+
+    def test_small_counts_skip_combinations(self):
+        assert all(m.kind not in ("two codes", "code and threshold") for m in hyp.find(COMBO, 9))
+
+    def test_render_counts_combinations(self):
+        text = hyp.render_find(21, hyp.find(COMBO, 21))
+        assert "3 of them combinations" in text
+        assert text.splitlines()[1] == "- two codes: p WHERE sex = 1 AND told = 1 -> 21 (of 30 with told = 1)"
+
+    def test_many_decimal_combinations_are_left_out(self):
+        many = [hyp.Match("mean for code", "p", f"avg(x) WHERE c = {i}", 31.7, "") for i in range(6)]
+        text = hyp.render_find(31.7, many)
+        assert "6 combination" in text and "left out" in text and "query.sql" in text
+        assert "avg(x)" in hyp.render_find(31.7, many[:5])
 
 
 class TestDecide:
@@ -195,6 +256,6 @@ def test_find_command_uses_the_cached_index(tmp_path, monkeypatch, capsys):
     (tmp_path / hyp.INDEX_FILE).write_text(json.dumps(INDEX))
     monkeypatch.setattr(hyp, "build_value_index", lambda *a: SimpleNamespace())  # must not be called
     checker.run_find(tmp_path, "2137", None)
-    assert "value count: quest.told = L1 -> 2137" in capsys.readouterr().out
+    assert "value count: quest WHERE told = L1 -> 2137" in capsys.readouterr().out
     checker.run_find(tmp_path, "2137", "nope")
     assert "FIND REFUSED" in capsys.readouterr().out
