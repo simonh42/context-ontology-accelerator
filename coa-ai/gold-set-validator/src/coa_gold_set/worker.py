@@ -72,8 +72,8 @@ def _secret_value(arn: str) -> str:
 
 
 HYPOTHESIS_POLL_SECONDS = 15
-MAX_HYPOTHESES = 100  # the job row is one DynamoDB item (400 KB)
-MAX_NOTE_CHARS = 400
+MAX_HYPOTHESES = 80  # the job row is one DynamoDB item (400 KB)
+MAX_NOTE_CHARS = 1500  # the console shows the start and opens the rest in a pop-up
 
 
 def _hypothesis_rows(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:

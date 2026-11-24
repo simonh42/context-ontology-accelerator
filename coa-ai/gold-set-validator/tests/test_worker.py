@@ -178,7 +178,7 @@ def _entry(hid: str, **kw) -> dict:
 
 
 def test_hypothesis_rows_trim_for_the_job_row() -> None:
-    (row,) = worker._hypothesis_rows([_entry("H1", note="x" * 900)])
+    (row,) = worker._hypothesis_rows([_entry("H1", note="x" * 3000)])
     assert row["id"] == "H1" and row["session"] == 1 and row["outcome"] == "kept"
     assert row["tested"] == 2 and row["rechecked"] == 1 and row["gained"] == ["q1"]
     assert row["changed"] == ["Demo", "demo_age"] and row["changed_count"] == 3

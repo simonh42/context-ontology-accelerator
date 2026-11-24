@@ -1729,6 +1729,43 @@ export const MESSAGES_JA = {
     "{error} Turtle を正常に解析できるまで、クラス一覧とグラフは更新されません。",
   "Proposal graph": "提案グラフ",
   "Auto-modified graph": "自動修正後のグラフ",
+  "See more about hypothesis {id}": "仮説 {id} の詳細",
+  "[see more]": "[詳細]",
+  "sql:S… is a SELECT the agent ran; its result reproduced the expected answer of a train question.":
+    "sql:S… はエージェントが実行した SELECT で、その結果が学習用の質問の期待される回答と一致しました。",
+  "profile:… is a profile of the table or column: value counts, ranges and missing values.":
+    "profile:… はテーブルまたは列のプロファイル(値の件数、範囲、欠損値)です。",
+  "doc:… is a reference document that names the table or column.":
+    "doc:… はそのテーブルまたは列を記載した参照文書です。",
+  "check:… is the checker's result for a train question.":
+    "check:… は学習用の質問に対するチェッカーの結果です。",
+  "Hypothesis {id}": "仮説 {id}",
+  Close: "閉じる",
+  "This is the agent's own note for this hypothesis: a claim about what a table, column, code or join means. Before testing a change with try, the agent describes it in hypothesis.md. The harness then answers the train questions the change should fix, and re-checks the passing questions it could break.":
+    "これはこの仮説についてのエージェント自身のメモで、テーブル、列、コード、結合の意味についての主張です。エージェントは try で変更を検証する前に、その内容を hypothesis.md に書きます。ハーネスは、その変更で直るはずの学習用の質問に回答し、壊れる可能性のある正解済みの質問を再確認します。",
+  "The note": "メモ",
+  "The agent wrote no note for this hypothesis.":
+    "エージェントはこの仮説にメモを書きませんでした。",
+  "Where the meaning comes from": "意味の出所",
+  "The warehouse names say nothing, so meaning can only come from the job's own material: the data, the train questions and their expected answers, and any reference documents. Every changed description must cite a source, or the harness rejects the hypothesis.":
+    "ウェアハウスの名前からは意味がわからないため、意味はこのジョブ自身の材料(データ、学習用の質問とその期待される回答、参照文書)からしか得られません。変更した説明にはすべて出典が必要で、ない場合ハーネスはその仮説を却下します。",
+  "The note names no source; the citations are in the ontology itself.":
+    "メモに出典は書かれていません。出典はオントロジー自体に記録されています。",
+  "What it changed": "変更内容",
+  " and {count} more": " ほか {count} 件",
+  "Was it accepted?": "採用されたか",
+  "Kept: it fixed more questions than it broke, so it is part of the result.":
+    "採用:壊した質問より直した質問の方が多かったため、結果に含まれます。",
+  "Not kept: it fixed no more questions than it broke, so the ontology went back to the last kept version.":
+    "不採用:直した質問が壊した質問より多くなかったため、オントロジーは最後に採用された版に戻されました。",
+  "Not kept: it failed a check (listed below). The agent may fix it and test it again; that shows as a new hypothesis.":
+    "不採用:検査(下記)に通りませんでした。エージェントは修正して再検証できます。その場合は新しい仮説として表示されます。",
+  "Not decided yet.": "まだ判定されていません。",
+  "Tested on {tested} question(s); {rechecked} passing question(s) re-checked. Gained: {gained}. Lost: {lost}.":
+    "{tested} 件の質問で検証し、正解済みの {rechecked} 件を再確認しました。正解になった質問:{gained}。不正解になった質問:{lost}。",
+  none: "なし",
+  "The note says what the agent believed; only the outcome says whether the harness accepted it.":
+    "メモはエージェントが考えたことを示すだけで、ハーネスが採用したかどうかは結果の列が示します。",
   Kept: "採用",
   "Not kept: rolled back": "不採用(取り消し)",
   "Not kept: invalid": "不採用(無効)",

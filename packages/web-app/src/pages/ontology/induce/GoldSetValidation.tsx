@@ -20,6 +20,7 @@ import Table from "@cloudscape-design/components/table";
 import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import { useApiClient } from "@components/ApiClientProvider";
 import { SideBySideDiff } from "@components/SideBySideDiff";
+import { HypothesisNote } from "./HypothesisDetail";
 import {
   applyGoldSetResult,
   fetchTurtleFromUrl,
@@ -350,7 +351,7 @@ export function GoldSetHypotheses({
             width: 420,
             minWidth: 60,
             header: t("Hypothesis"),
-            cell: (h) => h.note || "–",
+            cell: (h) => <HypothesisNote hypothesis={h} />,
           },
           {
             id: "changed",
