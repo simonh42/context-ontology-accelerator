@@ -64,3 +64,25 @@ class TestKnownVocabulary:
 
     def test_the_same_words_are_a_leak_when_the_agent_had_no_source_for_them(self):
         assert [lk.kind for lk in find_leaks([self.PHRASE], [self.Q])] == ["question"]
+
+
+class TestSharedPhrases:
+    QS = [
+        GoldQuestion(id="a", question="How many people were told they have high blood pressure?", answer=2137),
+        GoldQuestion(
+            id="b", question="What share of adults have been told they have high blood pressure?", answer=31.7
+        ),
+        GoldQuestion(id="c", question="How many participants took the interview in an Asian language?", answer=1000),
+    ]
+
+    def test_a_phrase_several_questions_share_is_vocabulary(self):
+        text = "1 = yes, ever told they have high blood pressure"
+        assert find_leaks([text], self.QS) == []
+
+    def test_one_questions_own_wording_is_still_a_leak(self):
+        leaks = find_leaks(["Counts who took the interview in an Asian language."], self.QS)
+        assert [(lk.qid, lk.kind) for lk in leaks] == [("c", "question")]
+
+    def test_answers_are_still_checked_inside_a_shared_phrase(self):
+        leaks = find_leaks(["told they have high blood pressure (2137 people)"], self.QS)
+        assert [(lk.qid, lk.kind) for lk in leaks] == [("a", "answer")]
