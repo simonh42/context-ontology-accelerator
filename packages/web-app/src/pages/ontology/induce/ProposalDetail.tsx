@@ -859,21 +859,43 @@ export function ProposalDetailPage() {
   const showAutoR2rml = r2rmlVersion === "after" && !!autoFiles?.r2rml;
   const showAutoTurtle = turtleVersion === "after" && !!autoFiles;
 
-  // The ontology graph shows either the saved proposal or the auto-modified
-  // result; the toggle only appears while an auto-modified result exists.
+  // The ontology graph shows either the original or the auto-modified result;
+  // the toggle only appears while an auto-modified result exists. "Original" is
+  // the ontology the job started from, so it still differs after Apply (when the
+  // proposal itself is the auto-modified version). Jobs that predate saving
+  // their starting files fall back to the proposal while it is not applied, and
+  // have no Original view once it is.
   const [graphView, setGraphView] = useState<"original" | "autoModified">(
     "original",
   );
+  const startingGraph = useMemo(() => {
+    if (!autoModified || !("beforeTurtle" in autoModified)) return null;
+    if (!autoModified.beforeTurtle) return null;
+    try {
+      const g = turtleToGraph(autoModified.beforeTurtle);
+      return { nodes: toFlowNodes(g), edges: toFlowEdges(g) };
+    } catch {
+      return null;
+    }
+  }, [autoModified]);
   const hasAutoModified = Boolean(
     autoModifiedError ||
     (autoModifiedGraph && autoModifiedGraph.nodes.length > 0),
   );
-  const showAutoModified = hasAutoModified && graphView === "autoModified";
+  const hasOriginal = !!startingGraph || autoModificationState !== "after";
+  const showGraphToggle = hasAutoModified && hasOriginal;
+  const showAutoModified =
+    hasAutoModified && (graphView === "autoModified" || !hasOriginal);
+  const originalNodes = startingGraph?.nodes ?? flowNodes;
+  const originalEdges = startingGraph?.edges ?? flowEdges;
 
   // Large proposed ontologies (100+ classes) are unreadable and slow to lay
   // out, so we skip the graph entirely and point users at the table / Turtle.
   const MAX_GRAPH_CLASSES = 100;
   const classCount = flowNodes.filter(
+    (n) => n.kind === "class" || n.kind === "grounded",
+  ).length;
+  const originalClassCount = originalNodes.filter(
     (n) => n.kind === "class" || n.kind === "grounded",
   ).length;
 
@@ -1710,7 +1732,7 @@ export function ProposalDetailPage() {
               defaultExpanded
               headerText={t("Ontology")}
               headerActions={
-                hasAutoModified ? (
+                showGraphToggle ? (
                   <SegmentedControl
                     selectedId={showAutoModified ? "autoModified" : "original"}
                     onChange={({ detail }) =>
@@ -1733,7 +1755,7 @@ export function ProposalDetailPage() {
                   ? t(
                       "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
                     )
-                  : classCount > MAX_GRAPH_CLASSES
+                  : originalClassCount > MAX_GRAPH_CLASSES
                     ? undefined
                     : t(
                         "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.",
@@ -1769,21 +1791,24 @@ export function ProposalDetailPage() {
                     />
                   </div>
                 )
-              ) : classCount > MAX_GRAPH_CLASSES ? (
+              ) : originalClassCount > MAX_GRAPH_CLASSES ? (
                 <Alert type="info">
                   {t(
                     "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
                     {
-                      count: classCount,
+                      count: originalClassCount,
                       maximum: MAX_GRAPH_CLASSES,
                     },
                   )}
                 </Alert>
               ) : (
-                <div style={{ height: 560, position: "relative" }}>
+                <div
+                  style={{ height: 560, position: "relative" }}
+                  data-testid="original-graph"
+                >
                   <OntologyGraphFlow
-                    nodes={flowNodes}
-                    edges={flowEdges}
+                    nodes={originalNodes}
+                    edges={originalEdges}
                     layout="force"
                     onNodeSelect={(d) => setSelectedClass(d?.id ?? null)}
                   />

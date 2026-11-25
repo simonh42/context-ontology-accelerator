@@ -425,6 +425,67 @@ describe("GoldSetValidation", () => {
     expect(received).toHaveBeenLastCalledWith(null);
   });
 
+  it("also hands over the ontology the job started from, when it was saved", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      downloads: { ...COMPLETED.downloads, ontologyBeforeUrl: "https://s3/ob" },
+    });
+    api.fetchTurtleFromUrl.mockImplementation(async (url: string) =>
+      url === "https://s3/ob" ? "@prefix before: <urn:b#> ." : `turtle ${url}`,
+    );
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModifiedOntology={received}
+      />,
+    );
+    await waitFor(() =>
+      expect(received).toHaveBeenCalledWith({
+        turtle: "turtle https://s3/o",
+        r2rml: "turtle https://s3/r",
+        beforeTurtle: "@prefix before: <urn:b#> .",
+      }),
+    );
+  });
+
+  it("still hands over the result when the starting ontology cannot be fetched", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      downloads: { ...COMPLETED.downloads, ontologyBeforeUrl: "https://s3/ob" },
+    });
+    api.fetchTurtleFromUrl.mockImplementation(async (url: string) => {
+      if (url === "https://s3/ob") throw new Error("403");
+      return `turtle ${url}`;
+    });
+    const received = vi.fn();
+    render(
+      <GoldSetValidation
+        namespaceId="ns-1"
+        proposalId="p-1"
+        dialogOpen={false}
+        onDialogDismiss={() => {}}
+        readOnly={false}
+        onApplied={() => {}}
+        onAutoModifiedOntology={received}
+      />,
+    );
+    await waitFor(() =>
+      expect(received).toHaveBeenCalledWith({
+        turtle: "turtle https://s3/o",
+        r2rml: "turtle https://s3/r",
+        beforeTurtle: undefined,
+      }),
+    );
+  });
+
   it("reports an auto-modified ontology that cannot be fetched", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
     api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);

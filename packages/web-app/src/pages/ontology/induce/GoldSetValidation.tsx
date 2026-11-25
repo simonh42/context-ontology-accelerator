@@ -241,6 +241,8 @@ function GoldSetFileDiff({
 export interface AutoModifiedFiles {
   turtle: string;
   r2rml?: string;
+  /** The ontology the job started from; absent for jobs that predate saving it. */
+  beforeTurtle?: string;
 }
 
 const HYPOTHESIS_OUTCOME_TYPE: Record<
@@ -462,12 +464,17 @@ export function GoldSetValidation({
   // completed job, not once per URL.
   const autoModifiedCallback = useRef(onAutoModifiedOntology);
   autoModifiedCallback.current = onAutoModifiedOntology;
-  const autoModifiedUrl = useRef<{ ontology?: string; r2rml?: string }>({});
+  const autoModifiedUrl = useRef<{
+    ontology?: string;
+    r2rml?: string;
+    ontologyBefore?: string;
+  }>({});
   autoModifiedUrl.current =
     job?.status === "completed"
       ? {
           ontology: job.downloads?.ontologyUrl,
           r2rml: job.downloads?.r2rmlUrl,
+          ontologyBefore: job.downloads?.ontologyBeforeUrl,
         }
       : {};
   const autoModifiedJob =
@@ -477,7 +484,11 @@ export function GoldSetValidation({
   useEffect(() => {
     const notify = autoModifiedCallback.current;
     if (!notify) return;
-    const { ontology: url, r2rml: r2rmlUrl } = autoModifiedUrl.current;
+    const {
+      ontology: url,
+      r2rml: r2rmlUrl,
+      ontologyBefore: beforeUrl,
+    } = autoModifiedUrl.current;
     if (!autoModifiedJob || !url) {
       notify(null);
       return;
@@ -486,9 +497,15 @@ export function GoldSetValidation({
     Promise.all([
       fetchTurtleFromUrl(url),
       r2rmlUrl ? fetchTurtleFromUrl(r2rmlUrl) : Promise.resolve(undefined),
+      // The starting ontology is optional: without it the page compares with
+      // the proposal as saved, so a failed fetch must not hide the result.
+      beforeUrl
+        ? fetchTurtleFromUrl(beforeUrl).catch(() => undefined)
+        : Promise.resolve(undefined),
     ])
-      .then(([turtle, r2rml]) => {
-        if (!cancelled) autoModifiedCallback.current?.({ turtle, r2rml });
+      .then(([turtle, r2rml, beforeTurtle]) => {
+        if (!cancelled)
+          autoModifiedCallback.current?.({ turtle, r2rml, beforeTurtle });
       })
       .catch((e: Error) => {
         if (!cancelled) autoModifiedCallback.current?.({ error: e.message });
