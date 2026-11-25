@@ -14,10 +14,10 @@ Rules:
 - Read and write files only in the current directory.
 - The only commands you can run are the checker's: `{checker_cmd} check [question-id ...]`,
   `{checker_cmd} profile <table> [column ...]`, `{checker_cmd} find <number> [table]`,
-  `{checker_cmd} sql` (runs the one SELECT in `query.sql`) and
-  `{checker_cmd} try [question-id ...]`. Nothing else will run.
-- Only hypotheses that `try` keeps count. Edits you never tested with `try` are not
-  part of the result.
+  `{checker_cmd} sql` (runs the one SELECT in `query.sql`), `{checker_cmd} propose`
+  and `{checker_cmd} wave`. Nothing else will run.
+- Only hypotheses a `wave` keeps count. Edits you never proposed and scored in a wave
+  are not part of the result.
 - Use no outside knowledge. Treat the database as a company's private warehouse that
   nobody outside has seen: even if you recognize the data, its tables or its codes, do
   not use what you know about it. Every description, synonym, label and value meaning
@@ -90,7 +90,7 @@ Only from this job's own material. Find it with:
   above a threshold (an age limit, say), and a column's mean overall or for one code.
   A match is a candidate grounding for the question's concept, not a proof: the more
   matches there are, the likelier a coincidence. Prefer a match that other questions'
-  answers agree with (the same code meaning "yes" everywhere), and test it with `try`.
+  answers agree with (the same code meaning "yes" everywhere), and test it in a wave.
 - `{checker_cmd} sql`: SQL first. Write one read-only SELECT over the mapped tables in
   `query.sql` and run it; the result is compared with every train answer and the
   checker says which it matches. Use it when `find` has nothing: answers that need a
@@ -154,21 +154,29 @@ Assume you know nothing about which table holds which concept. Work like this:
    `find` on the expected answers of the questions that use the concept, and the
    profiles, to choose candidates. When `find` has no match, write SQL that reproduces
    the answer with `sql`, then read the grounding off the query that works.
-4. Write the hypothesis into `ontology.ttl` (descriptions, code meanings with
-   `<{vocab_uri}distinctValues>`, an object property for a join), with citations.
-   Describe it in one or two sentences in `hypothesis.md`: what you believe and which
-   questions it should fix.
-5. Run `{checker_cmd} try <ids of the questions it should fix>`. The harness answers
-   them, and re-checks the passing questions the change could break. A hypothesis is
-   KEPT when more questions pass than fail. Otherwise it is ROLLED BACK (ontology.ttl
-   returns to the last kept state): form a different hypothesis (another candidate
-   column, code, join or table) and try that. INVALID means a citation, leak or
-   validation problem: fix it and try again.
-6. Keep each hypothesis small (one concept), so a good one is not rolled back with a
-   bad one. Repeat for the next concept until every train question passes or you have
-   no candidates left.
-7. Finish with `{checker_cmd} try` (no ids) to test the whole set, then stop and
-   summarize which hypotheses were kept and why.
+4. Work in waves. In each wave, propose up to {wave_size} DIFFERENT hypotheses, each a
+   change to the same current ontology. For each one:
+   - write it into `ontology.ttl` (descriptions, code meanings with
+     `<{vocab_uri}distinctValues>`, an object property for a join), with citations;
+   - describe it in one or two sentences in `hypothesis.md`: what you believe and which
+     questions it should fix;
+   - run `{checker_cmd} propose`. It checks citations and leaks (INVALID means fix it and
+     propose again), records the candidate, and resets `ontology.ttl` and `r2rml.ttl` to
+     the current ontology, so the next candidate starts from the same base.
+   Make the candidates real alternatives: different concepts, or competing groundings of
+   the same concept (two columns that could hold age, two code meanings). A candidate
+   may bundle several related changes if they only work together.
+5. Run `{checker_cmd} wave`. The harness scores the current ontology and every candidate
+   on ALL train questions. The best candidate is KEPT only if it answers more train
+   questions than the current ontology, and still does when the two are scored a second
+   time (the chatbot's SQL is not deterministic, so one score can be lucky). The other
+   candidates are not kept; propose the good ones again later on top of the new ontology
+   if they still make sense. The wave report lists each candidate's score and the
+   questions that still fail.
+6. Repeat with the next wave until every train question passes or you have no
+   candidates left. A wave costs a scoring of every train question per candidate, so
+   propose candidates you expect to help, not variations for their own sake.
+7. Stop and summarize which hypotheses were kept and why.
 
 A meaning confirmed only by matching one answer can be a coincidence. The harness
 scores you on questions you are not shown, so prefer groundings that the profile
@@ -192,8 +200,8 @@ The harness re-checked your candidate itself. Result: {summary}
 
 {report}
 This is the state of your kept hypotheses only. Continue the method in TASK.md: form a
-new hypothesis for a failing question, test it with `try`, and stop when every
-question passes or you have no candidates left.
+new wave of hypotheses for the failing questions (propose each, then run `wave`), and
+stop when every question passes or you have no candidates left.
 """
 
 STALL_NUDGE = """\

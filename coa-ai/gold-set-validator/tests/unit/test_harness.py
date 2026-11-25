@@ -91,6 +91,10 @@ class TestSessionRows:
         def run_session(*args, **kwargs):
             # The row for this run is already reported, as running, when kiro-cli starts.
             seen_at_start.append((kwargs["resume"], self.snapshots[-1][1][-1]["status"]))
+            # Each run keeps a hypothesis, so the kept state changes.
+            from coa_gold_set import hypotheses
+
+            hypotheses.keep(h.harness_dir, f"o{len(seen_at_start)}", "r", {})
             return next(rcs)
 
         monkeypatch.setattr(kiro, "run_session", run_session)

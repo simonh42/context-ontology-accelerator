@@ -13,6 +13,7 @@ import {
   holdoutPercentOf,
   hypothesisOutcomeText,
   questionList,
+  scoreText,
   sessionKindText,
   sessionSeconds,
   sessionStatusText,
@@ -393,6 +394,21 @@ describe("GoldSetValidation", () => {
     renderPanel();
     const cell = await screen.findByText("q1, q2, q3, q4, q5, q6 (+3 more)");
     expect(cell.getAttribute("title")).toBe(gained.join(", "));
+  });
+
+  it("shows a hypothesis's score against the current ontology", () => {
+    expect(scoreText({ id: "H1" })).toBe("–");
+    expect(scoreText({ id: "H1", score: 62, baseScore: 60 })).toBe("62 vs 60");
+    expect(
+      scoreText({
+        id: "H1",
+        score: 62,
+        baseScore: 60,
+        confirmScore: 61,
+        confirmBaseScore: 59,
+      }),
+    ).toBe("62 vs 60; re-scored 61 vs 59");
+    expect(hypothesisOutcomeText("outranked")).toBe("Not kept: outranked");
   });
 
   it("shortens long question lists", () => {

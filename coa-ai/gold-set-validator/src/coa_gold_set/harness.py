@@ -34,7 +34,7 @@ from typing import Any
 from coa_common.constants import VOCAB_URI
 
 from . import hypotheses as hyp
-from . import kiro
+from . import kiro, waves
 from .answers import format_expected, format_generated
 from .checker import HARNESS_ENV, LEAK_QUESTIONS, render
 from .diff import diff_turtle, find_leaks
@@ -133,6 +133,7 @@ class Harness:
         kiro_model: str | None = None,
         cache_path: Path | None = None,
         docs_dir: Path | None = None,
+        wave_size: int = waves.DEFAULT_WAVE_SIZE,
         on_progress: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         """Bind the run's inputs; nothing is written until :meth:`run`.
@@ -143,6 +144,7 @@ class Harness:
         """
         self.on_progress = on_progress
         self.docs_dir = docs_dir
+        self.wave_size = max(1, min(waves.MAX_WAVE_SIZE, int(wave_size)))
         self.gold = gold_set
         self.target = target
         self.original = (ontology_turtle, r2rml_turtle)
@@ -172,7 +174,14 @@ class Harness:
         every = [q.model_dump(mode="json") for q in self.gold.questions]
         (self.harness_dir / LEAK_QUESTIONS).write_text(json.dumps(every, indent=2), encoding="utf-8")
         (self.harness_dir / "config.json").write_text(
-            json.dumps({"target": self.target.model_dump(mode="json"), "model_id": self.sql_model_id}, indent=2),
+            json.dumps(
+                {
+                    "target": self.target.model_dump(mode="json"),
+                    "model_id": self.sql_model_id,
+                    waves.CONFIG_KEY: self.wave_size,
+                },
+                indent=2,
+            ),
             encoding="utf-8",
         )
         self.baseline_keys = {f.key for f in tier1_findings(onto)}
@@ -288,6 +297,7 @@ class Harness:
                     checker_cmd=checker_cmd,
                     vocab_uri=VOCAB_URI,
                     docs_section=DOCS_SECTION.format(n_docs=self.n_docs) if self.n_docs else "",
+                    wave_size=self.wave_size,
                 ),
                 encoding="utf-8",
             )
@@ -386,7 +396,10 @@ class Harness:
                 holdout_passed=verdict.holdout_passed,
             )
             _log(f"session {len(sessions)} rc={rc}: {summary}; holdout {len(verdict.holdout_passed)}")
-            if verdict.clean and len(verdict.train_passed) > len(best[0].train_passed):
+            # The result is the kept state itself. Waves only keep a confirmed gain, so
+            # it is the best ontology; picking the highest of several noisy session
+            # scores instead would favour a lucky scoring of the same ontology.
+            if verdict.clean and onto != best[1]:
                 best = (verdict, onto, r2rml)
             self._progress("agent working", best=best[0], sessions=sessions)
             if verdict.clean and len(verdict.train_passed) == n_train:

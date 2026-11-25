@@ -44,8 +44,11 @@ describe("HypothesisNote", () => {
           id: "H1",
           outcome: "kept",
           note: NOTE,
-          tested: 2,
-          rechecked: 1,
+          wave: 2,
+          score: 62,
+          baseScore: 60,
+          confirmScore: 61,
+          confirmBaseScore: 59,
           gained: ["q2"],
           changed: ["FctLnzo5", "fct_lnzo5_cpv"],
           changedCount: 5,
@@ -59,10 +62,32 @@ describe("HypothesisNote", () => {
     expect(screen.getByText(/is a SELECT the agent ran/)).toBeTruthy();
     expect(screen.getByText(/FctLnzo5, fct_lnzo5_cpv/)).toBeTruthy();
     expect(screen.getByText(/and 3 more/)).toBeTruthy();
+    expect(screen.getByText(/the best hypothesis of its wave/)).toBeTruthy();
     expect(
-      screen.getByText(/it fixed more questions than it broke/),
+      screen.getByText(
+        /Wave 2: it answered 62 .* answered 60\. Re-scored: 61 against 59\./,
+      ),
     ).toBeTruthy();
     expect(screen.getByText(/Gained: q2\. Lost: none\./)).toBeTruthy();
+  });
+
+  it("explains an outranked hypothesis", () => {
+    render(
+      <HypothesisNote
+        hypothesis={{
+          id: "H3",
+          outcome: "outranked",
+          note: "x",
+          wave: 1,
+          score: 58,
+          baseScore: 60,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByText("[see more]"));
+    expect(
+      screen.getByText(/another hypothesis in the same wave scored higher/),
+    ).toBeTruthy();
   });
 
   it("explains an invalid hypothesis and lists its problems", () => {

@@ -20,11 +20,10 @@ rolled back, and the agent tries something else.
                    mapped tables and say which train answers its result matches, so
                    the agent can find the conditions and joins an answer needs and
                    then write down what they mean.
-``try [ids]``      Score the workspace ontology against the last accepted one on the
-                   named train questions, plus the passing questions its change could
-                   break (those whose SQL reads a table the change touches). Kept when
-                   more questions pass than fail; otherwise the workspace is rolled
-                   back. Every try is logged; only kept hypotheses reach the harness.
+``propose`` / ``wave``  Test hypotheses in waves (see :mod:`coa_gold_set.waves`):
+                   only the best of a wave that beats the current ontology on all
+                   train questions, confirmed by a second scoring, is kept. Every
+                   hypothesis is logged; only kept ones reach the harness.
 """
 
 from __future__ import annotations
@@ -32,7 +31,6 @@ from __future__ import annotations
 import asyncio
 import json
 import math
-import re
 import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -410,7 +408,7 @@ def render_find(number: float, matches: list[Match]) -> str:
     lines = [
         f"FIND {number:g}: {len(shown)} match(es), {len(combos)} of them combinations. Each is a "
         "candidate, not a proof: the more matches, the likelier a coincidence. Prefer one that other answers "
-        "agree with, and test it with try."
+        "agree with, and test it in a wave (propose, then wave)."
     ]
     if suppressed:
         lines.append(f"({suppressed} combination matches left out as likely coincidences; use `sql` to test one.)")
@@ -463,29 +461,6 @@ def changed_subjects(before: str, after: str) -> set[URIRef]:
     return out
 
 
-def touched_tables(subjects: set[URIRef], schema: Schema) -> set[str] | None:
-    """The tables a change touches, or None when some changed subject maps to no table."""
-    tables: set[str] = set()
-    for s in subjects:
-        term = schema.terms.get(s)
-        if term is None:
-            return None
-        tables.add(term[0])
-    return tables
-
-
-def _reads(sql: str, tables: set[str]) -> bool:
-    return any(re.search(rf"(?<![A-Za-z0-9_]){re.escape(t)}(?![A-Za-z0-9_])", sql, re.I) for t in tables)
-
-
-def guard_questions(results: dict[str, dict[str, Any]], tables: set[str] | None) -> list[str]:
-    """Passing questions a change to ``tables`` could break (all passing ones when unknown)."""
-    passing = [q for q, r in results.items() if r.get("passed")]
-    if tables is None:
-        return passing
-    return [q for q in passing if _reads(results[q].get("sql") or "", tables)]
-
-
 @dataclass
 class Decision:
     """The outcome of one try."""
@@ -506,16 +481,6 @@ class Decision:
         if self.invalid:
             return "invalid"
         return "kept" if self.kept else "rolled back"
-
-
-def decide(
-    before: dict[str, dict[str, Any]], after: dict[str, bool], tested: list[str], guarded: list[str]
-) -> tuple[list[str], list[str], bool]:
-    """Gained and lost questions, and whether the hypothesis is kept (net gain of at least one)."""
-    asked = list(dict.fromkeys(tested + guarded))
-    gained = [q for q in asked if after.get(q) and not before.get(q, {}).get("passed")]
-    lost = [q for q in asked if before.get(q, {}).get("passed") and not after.get(q)]
-    return gained, lost, len(gained) > len(lost)
 
 
 def next_id(harness: Path) -> str:
@@ -616,9 +581,7 @@ __all__ = [
     "accepted_results",
     "build_value_index",
     "changed_subjects",
-    "decide",
     "find",
-    "guard_questions",
     "init_accepted",
     "keep",
     "load_value_index",
@@ -630,5 +593,4 @@ __all__ = [
     "render_find",
     "render_log",
     "roll_back",
-    "touched_tables",
 ]

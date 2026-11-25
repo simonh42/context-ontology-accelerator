@@ -214,3 +214,16 @@ def test_citable_evidence_keeps_queries_and_profiles_only() -> None:
     kept = [json.loads(line) for line in worker._citable_evidence(log).splitlines()]
     assert [e["kind"] for e in kept] == ["sql", "profile"]
     assert worker._citable_evidence("") == ""
+
+
+def test_hypothesis_rows_carry_the_wave_scores() -> None:
+    (row,) = worker._hypothesis_rows(
+        [_entry("H2", wave=1, score=62, base_score=60, confirm_score=61, confirm_base_score=59, outcome="kept")]
+    )
+    assert (row["wave"], row["score"], row["base_score"], row["confirm_score"], row["confirm_base_score"]) == (
+        1,
+        62,
+        60,
+        61,
+        59,
+    )

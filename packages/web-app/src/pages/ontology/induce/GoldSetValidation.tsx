@@ -251,16 +251,37 @@ const HYPOTHESIS_OUTCOME_TYPE: Record<
   "success" | "stopped" | "error"
 > = {
   kept: "success",
+  outranked: "stopped",
   "rolled back": "stopped",
   invalid: "error",
 };
+
+/** "62 vs 60" (and the confirming re-score for the best of a wave), or a dash. */
+export function scoreText(
+  h: GoldSetHypothesis,
+  t: AppTranslate = formatEnglishMessage,
+): string {
+  if (h.score === undefined) return "–";
+  const first = t("{score} vs {base}", {
+    score: h.score,
+    base: h.baseScore ?? "–",
+  });
+  return h.confirmScore === undefined
+    ? first
+    : t("{first}; re-scored {score} vs {base}", {
+        first,
+        score: h.confirmScore,
+        base: h.confirmBaseScore ?? "–",
+      });
+}
 
 export function hypothesisOutcomeText(
   outcome: GoldSetHypothesisOutcome | undefined,
   t: AppTranslate = formatEnglishMessage,
 ): string {
   if (outcome === "kept") return t("Kept");
-  // Both of these mean the change is not part of the result.
+  // These all mean the change is not part of the result.
+  if (outcome === "outranked") return t("Not kept: outranked");
   if (outcome === "rolled back") return t("Not kept: rolled back");
   if (outcome === "invalid") return t("Not kept: invalid");
   return "";
@@ -310,7 +331,7 @@ export function GoldSetHypotheses({
       headerDescription={
         hypotheses.length
           ? t(
-              "{kept} kept; only kept hypotheses are in the result. Each is tested on the questions it should fix, and on passing questions it could break. Rolled back: it fixed fewer questions than it broke. Invalid: it failed a check (a leak, a missing citation or a validation error), so the agent must fix it and try again.",
+              "{kept} kept; only kept hypotheses are in the result. In each wave the agent proposes several hypotheses, each a change to the same ontology, and every one is scored on all train questions. Only the best is kept, and only if it answers more train questions than the ontology without it, again when the two are re-scored. Outranked: another hypothesis in the wave scored higher. Rolled back: the best of its wave, but no confirmed gain. Invalid: it failed a check (a leak, a missing citation or a validation error).",
               {
                 kept,
               },
@@ -345,6 +366,20 @@ export function GoldSetHypotheses({
             minWidth: 60,
             header: t("Run"),
             cell: (h) => h.session ?? "–",
+          },
+          {
+            id: "wave",
+            width: 70,
+            minWidth: 60,
+            header: t("Wave"),
+            cell: (h) => h.wave ?? "–",
+          },
+          {
+            id: "score",
+            width: 150,
+            minWidth: 60,
+            header: t("Score vs current"),
+            cell: (h) => scoreText(h, t),
           },
           {
             id: "outcome",
@@ -473,6 +508,7 @@ export function GoldSetValidation({
   const apiClient = useApiClient();
   const [files, setFiles] = useState<File[]>([]);
   const [maxSessions, setMaxSessions] = useState("4");
+  const [perWave, setPerWave] = useState("5");
   const [timeoutMinutes, setTimeoutMinutes] = useState("60");
   const [holdout, setHoldout] = useState<string>(HOLDOUT_FROM_FILE);
   const [starting, setStarting] = useState(false);
@@ -629,6 +665,7 @@ export function GoldSetValidation({
           maxSessions: Number(maxSessions),
           timeoutMinutes: Number(timeoutMinutes),
           holdoutPercent: holdoutPercentOf(holdout),
+          hypothesesPerWave: Number(perWave),
         },
       );
       window.localStorage.setItem(
@@ -701,6 +738,8 @@ export function GoldSetValidation({
     !Number.isInteger(sessions) || sessions < 1 || sessions > 10;
   const minutesInvalid =
     !Number.isInteger(minutes) || minutes < 5 || minutes > 240;
+  const wave = Number(perWave);
+  const perWaveInvalid = !Number.isInteger(wave) || wave < 1 || wave > 10;
   const conf = job?.confirmation;
   const confirmationRunning = !!conf && !TERMINAL.includes(conf.status);
 
@@ -720,7 +759,12 @@ export function GoldSetValidation({
                 variant="primary"
                 onClick={start}
                 loading={starting}
-                disabled={!files.length || sessionsInvalid || minutesInvalid}
+                disabled={
+                  !files.length ||
+                  sessionsInvalid ||
+                  minutesInvalid ||
+                  perWaveInvalid
+                }
               >
                 {t("Start")}
               </Button>
@@ -787,6 +831,19 @@ export function GoldSetValidation({
             />
           </FormField>
           <FormField
+            label={t("Hypotheses per wave")}
+            description={t(
+              "Each wave scores every hypothesis on all train questions and keeps at most the best one. More per wave lets the agent compare more alternatives before committing, but each one costs a scoring of every train question.",
+            )}
+            errorText={perWaveInvalid ? t("Enter 1 to 10") : undefined}
+          >
+            <Input
+              type="number"
+              value={perWave}
+              onChange={({ detail }) => setPerWave(detail.value)}
+            />
+          </FormField>
+          <FormField
             label={t("Time limit (minutes)")}
             errorText={minutesInvalid ? t("Enter 5 to 240") : undefined}
           >
@@ -814,6 +871,11 @@ export function GoldSetValidation({
                     : t("random {percent}% holdout", {
                         percent: job.holdoutPercent,
                       }),
+                job.hypothesesPerWave
+                  ? t("{count} hypotheses per wave", {
+                      count: job.hypothesesPerWave,
+                    })
+                  : undefined,
               ]
                 .filter(Boolean)
                 .join(" · ")}

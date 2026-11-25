@@ -235,6 +235,44 @@ class TestStart:
 
 
 class TestJobView:
+    def test_hypotheses_per_wave_is_stored_and_returned(self, env: FakeJobs) -> None:
+        job_id = _start(env, hypothesesPerWave=7).json()["jobId"]
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["hypothesesPerWave"] == 7
+        default = _start(env).json()["jobId"]
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{default}", params={"namespace": NS}).json()
+        assert body["hypothesesPerWave"] == 5
+
+    def test_hypotheses_per_wave_out_of_range_is_refused(self, env: FakeJobs) -> None:
+        assert _start(env, hypothesesPerWave=11).status_code == 422
+        assert _start(env, hypothesesPerWave=0).status_code == 422
+
+    def test_wave_scores_are_returned(self, env: FakeJobs) -> None:
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {
+                "status": "running",
+                "hypotheses": [
+                    {
+                        "id": "H2",
+                        "wave": 1,
+                        "outcome": "kept",
+                        "score": 62,
+                        "base_score": 60,
+                        "confirm_score": 61,
+                        "confirm_base_score": 59,
+                        "outcome_detail": "best of the wave",
+                    },
+                ],
+            },
+        )
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        h = body["hypotheses"][0]
+        assert (h["wave"], h["score"], h["baseScore"], h["confirmScore"], h["confirmBaseScore"]) == (1, 62, 60, 61, 59)
+        assert h["outcomeDetail"] == "best of the wave"
+
     def test_hypotheses_are_returned_in_camel_case(self, env: FakeJobs) -> None:
         job_id = _start(env).json()["jobId"]
         env.update_job(

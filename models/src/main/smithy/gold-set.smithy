@@ -83,6 +83,11 @@ operation StartGoldSetValidation {
         @range(min: 0, max: 80)
         holdoutPercent: Integer
 
+        /// Hypotheses the agent proposes per wave (default 5). Each wave scores
+        /// every one on all train questions and keeps at most the best.
+        @range(min: 1, max: 10)
+        hypothesesPerWave: Integer
+
         /// Optional idempotency token. A retry with the same token and the same
         /// parameters within 24 hours returns the original job.
         @idempotencyToken
@@ -161,6 +166,9 @@ operation GetGoldSetValidationJob {
         /// The `holdoutPercent` the job was started with; absent when it used
         /// the file's split. Each question's `split` shows where it landed.
         holdoutPercent: Integer
+
+        /// Hypotheses per wave the job was started with; absent for older jobs.
+        hypothesesPerWave: Integer
 
         /// Train questions (shown to the agent).
         trainCount: Integer
@@ -356,8 +364,10 @@ structure GoldSetHypothesis {
     /// When it was decided (ISO 8601).
     at: String
 
-    /// `kept` (more questions passed than failed), `rolled back`, or `invalid`
-    /// (a leak, a missing citation or a validation error; left for the agent to fix).
+    /// `kept` (the best of its wave, with a confirmed gain over the ontology without
+    /// it), `outranked` (another hypothesis of the wave scored higher), `rolled back`
+    /// (the best of its wave, but no confirmed gain) or `invalid` (a leak, a missing
+    /// citation or a validation error).
     outcome: String
 
     /// The agent's description of the hypothesis.
@@ -386,6 +396,24 @@ structure GoldSetHypothesis {
 
     /// Train questions passing with every hypothesis kept so far.
     trainPassedAfter: Integer
+
+    /// The wave it was scored in.
+    wave: Integer
+
+    /// Train questions it answered correctly when its wave was scored.
+    score: Integer
+
+    /// Train questions the ontology without it answered correctly in the same wave.
+    baseScore: Integer
+
+    /// For the best of its wave: its score when re-scored, to confirm the gain.
+    confirmScore: Integer
+
+    /// For the best of its wave: the ontology without it, re-scored.
+    confirmBaseScore: Integer
+
+    /// Why it was kept or not.
+    outcomeDetail: String
 }
 
 /// The hypotheses of a gold set job.

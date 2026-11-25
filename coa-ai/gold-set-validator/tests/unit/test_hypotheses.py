@@ -7,8 +7,6 @@ from types import SimpleNamespace
 import pytest
 from coa_gold_set import checker
 from coa_gold_set import hypotheses as hyp
-from coa_gold_set.evaluator import Evaluation, QuestionResult
-from coa_gold_set.grounding import read_schema
 from rdflib import URIRef
 
 from .fixtures import ONT, ONTOLOGY_TTL, R2RML_TTL
@@ -114,140 +112,10 @@ class TestCombinations:
         assert "avg(x)" in hyp.render_find(31.7, many[:5])
 
 
-class TestDecide:
-    BEFORE = {"q1": {"passed": True}, "q2": {"passed": False}, "q3": {"passed": False}}
-
-    def test_net_gain_is_kept(self):
-        assert hyp.decide(self.BEFORE, {"q1": True, "q2": True}, ["q2"], ["q1"]) == (["q2"], [], True)
-
-    def test_a_loss_cancels_a_gain(self):
-        assert hyp.decide(self.BEFORE, {"q1": False, "q2": True}, ["q2"], ["q1"]) == (["q2"], ["q1"], False)
-
-    def test_no_change_is_rolled_back(self):
-        assert hyp.decide(self.BEFORE, {"q2": False}, ["q2"], [])[2] is False
-
-
-class TestGuard:
-    def test_only_passing_questions_reading_a_touched_table(self):
-        results = {
-            "q1": {"passed": True, "sql": "SELECT count(*) FROM demo"},
-            "q2": {"passed": True, "sql": "SELECT 1 FROM bpx"},
-            "q3": {"passed": False, "sql": "SELECT 1 FROM demo"},
-        }
-        assert hyp.guard_questions(results, {"demo"}) == ["q1"]
-        assert hyp.guard_questions(results, None) == ["q1", "q2"]
-
-    def test_touched_tables_from_changed_subjects(self):
-        schema = read_schema(R2RML_TTL)
-        assert hyp.touched_tables({URIRef(f"{ONT}demo_riagendr")}, schema) == {"demo"}
-        assert hyp.touched_tables({URIRef(f"{ONT}somethingNew")}, schema) is None
-
+class TestChangedSubjects:
     def test_changed_subjects(self):
         after = ONTOLOGY_TTL + f'<{ONT}Demo> <http://www.w3.org/2000/01/rdf-schema#comment> "people" .\n'
         assert hyp.changed_subjects(ONTOLOGY_TTL, after) == {URIRef(f"{ONT}Demo")}
-
-
-def _result(qid, passed):
-    return QuestionResult(qid=qid, question="?", passed=passed, reason="", sql="SELECT 1 FROM demo")
-
-
-class TestTry:
-    """``try`` end to end, with the evaluator replaced."""
-
-    @pytest.fixture
-    def env(self, tmp_path, monkeypatch):
-        harness, ws = tmp_path / "h", tmp_path / "ws"
-        (harness / "original").mkdir(parents=True)
-        ws.mkdir()
-        for d in (harness / "original", ws):
-            (d / "ontology.ttl").write_text(ONTOLOGY_TTL)
-            (d / "r2rml.ttl").write_text(R2RML_TTL)
-        target = {"executor": {"type": "rds-data", "cluster_arn": "c", "secret_arn": "s", "database": "d"}}
-        (harness / "config.json").write_text(json.dumps({"target": target, "model_id": None}))
-        train = [
-            {"id": "q1", "question": "How many are there?", "answer": 5, "match": "number"},
-            {"id": "q2", "question": "How many are men?", "answer": 3, "match": "number"},
-        ]
-        (harness / "train.json").write_text(json.dumps(train))
-        (harness / "baseline_findings.json").write_text("[]")
-        hyp.init_accepted(
-            harness, ONTOLOGY_TTL, R2RML_TTL, {"q1": {"passed": True, "sql": "SELECT 1 FROM demo"}, "q2": {}}
-        )
-        self.outcomes: dict[str, bool] = {}
-
-        class FakeEvaluator:
-            def __init__(self, *a, **k):
-                pass
-
-            def evaluate(_self, onto, r2rml, questions):  # noqa: N805
-                return Evaluation([_result(q.id, self.outcomes.get(q.id, False)) for q in questions], [], 2)
-
-        monkeypatch.setattr(checker, "Evaluator", FakeEvaluator)
-        return harness, ws
-
-    def _edit(self, ws, evidence='"check:q2"'):
-        text = ONTOLOGY_TTL + (
-            f'<{ONT}demo_riagendr> <http://www.w3.org/2000/01/rdf-schema#comment> "1 = man" ;\n'
-            f"    <http://coa.amazon.com/vocab/coa#evidence> {evidence} .\n"
-        )
-        (ws / "ontology.ttl").write_text(text)
-        (ws / "hypothesis.md").write_text("riagendr 1 means man")
-        return text
-
-    def test_kept_hypothesis_becomes_the_accepted_state(self, env, capsys):
-        harness, ws = env
-        self.outcomes = {"q1": True, "q2": True}
-        text = self._edit(ws)
-        checker.run_try(ws, harness, ["q2"])
-        out = capsys.readouterr().out
-        assert "HYPOTHESIS H1: KEPT. Gained: q2. Lost: none." in out
-        assert "re-checked 1 passing" in out and "2/2" in out
-        assert hyp.accepted(harness)[0] == text
-        log = hyp.read_log(harness)
-        assert log[0]["outcome"] == "kept" and log[0]["note"] == "riagendr 1 means man"
-        assert log[0]["changed"] == ["demo_riagendr"]
-
-    def test_a_hypothesis_that_breaks_a_passing_question_is_rolled_back(self, env, capsys):
-        harness, ws = env
-        self.outcomes = {"q1": False, "q2": True}
-        self._edit(ws)
-        checker.run_try(ws, harness, ["q2"])
-        assert "ROLLED BACK" in capsys.readouterr().out
-        assert (ws / "ontology.ttl").read_text() == ONTOLOGY_TTL
-        assert hyp.accepted(harness)[0] == ONTOLOGY_TTL
-
-    def test_an_uncited_change_is_invalid_and_left_for_the_agent_to_fix(self, env, capsys):
-        harness, ws = env
-        self.outcomes = {"q1": True, "q2": True}
-        text = ONTOLOGY_TTL + f'<{ONT}Demo> <http://www.w3.org/2000/01/rdf-schema#comment> "people" .\n'
-        (ws / "ontology.ttl").write_text(text)
-        checker.run_try(ws, harness, ["q2"])
-        out = capsys.readouterr().out
-        assert "INVALID" in out and "UNSOURCED" in out
-        assert (ws / "ontology.ttl").read_text() == text
-        assert hyp.accepted(harness)[0] == ONTOLOGY_TTL
-
-    def test_a_leak_of_a_question_the_agent_is_not_shown_is_invalid_without_naming_it(self, env, capsys):
-        harness, ws = env
-        hidden = [{"id": "h7", "question": "How many have both high blood pressure and high cholesterol?", "answer": 9}]
-        train = json.loads((harness / "train.json").read_text())
-        (harness / checker.LEAK_QUESTIONS).write_text(json.dumps(train + hidden))
-        self.outcomes = {"q1": True, "q2": True}
-        self._edit(ws)
-        text = (ws / "ontology.ttl").read_text().replace('"1 = man"', '"both high blood pressure and high cholesterol"')
-        (ws / "ontology.ttl").write_text(text)
-        checker.run_try(ws, harness, ["q2"])
-        out = capsys.readouterr().out
-        assert "INVALID" in out and "of a question you are not shown" in out and "h7" not in out
-        assert hyp.accepted(harness)[0] == ONTOLOGY_TTL
-
-    def test_nothing_changed_and_unknown_ids_are_refused(self, env, capsys):
-        harness, ws = env
-        checker.run_try(ws, harness, [])
-        assert "nothing changed" in capsys.readouterr().out
-        checker.run_try(ws, harness, ["h9"])
-        assert "not train question" in capsys.readouterr().out
-        assert hyp.read_log(harness) == []
 
 
 class TestReport:

@@ -94,6 +94,12 @@ def _hypothesis_rows(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "changed_count": len(changed),
             "problems": [str(x)[:240] for x in (e.get("invalid") or [])[:4]],
             "train_passed_after": e.get("train_passed_after"),
+            "wave": e.get("wave"),
+            "score": e.get("score"),
+            "base_score": e.get("base_score"),
+            "confirm_score": e.get("confirm_score"),
+            "confirm_base_score": e.get("confirm_base_score"),
+            "outcome_detail": str(e.get("outcome_detail") or "")[:300],
         }
         rows.append({k: v for k, v in row.items() if v not in (None, [], "")})
     return rows
@@ -246,6 +252,7 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         ),
         sql_model_id=os.environ.get("BEDROCK_MODEL_ID") or None,
         cache_path=out / "embeddings.jsonl",
+        wave_size=int(job.get("wave_size", 5)),
         on_progress=on_progress,
     )
     feed = _HypothesisFeed(harness.harness_dir / "hypotheses.jsonl", lambda rows: update({"hypotheses": rows}))

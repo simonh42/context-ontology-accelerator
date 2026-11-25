@@ -1754,24 +1754,38 @@ export const MESSAGES_JA = {
   "What it changed": "変更内容",
   " and {count} more": " ほか {count} 件",
   "Was it accepted?": "採用されたか",
-  "Kept: it fixed more questions than it broke, so it is part of the result.":
-    "採用:壊した質問より直した質問の方が多かったため、結果に含まれます。",
-  "Not kept: it fixed no more questions than it broke, so the ontology went back to the last kept version.":
-    "不採用:直した質問が壊した質問より多くなかったため、オントロジーは最後に採用された版に戻されました。",
-  "Not kept: it failed a check (listed below). The agent may fix it and test it again; that shows as a new hypothesis.":
-    "不採用:検査(下記)に通りませんでした。エージェントは修正して再検証できます。その場合は新しい仮説として表示されます。",
   "Not decided yet.": "まだ判定されていません。",
-  "Tested on {tested} question(s); {rechecked} passing question(s) re-checked. Gained: {gained}. Lost: {lost}.":
-    "{tested} 件の質問で検証し、正解済みの {rechecked} 件を再確認しました。正解になった質問:{gained}。不正解になった質問:{lost}。",
   none: "なし",
   "The note says what the agent believed; only the outcome says whether the harness accepted it.":
     "メモはエージェントが考えたことを示すだけで、ハーネスが採用したかどうかは結果の列が示します。",
   Kept: "採用",
   "Not kept: rolled back": "不採用(取り消し)",
   "Not kept: invalid": "不採用(無効)",
-  "{kept} kept; only kept hypotheses are in the result. Each is tested on the questions it should fix, and on passing questions it could break. Rolled back: it fixed fewer questions than it broke. Invalid: it failed a check (a leak, a missing citation or a validation error), so the agent must fix it and try again.":
-    "{kept} 件を採用。結果に含まれるのは採用された仮説だけです。各仮説は、直すはずの質問と、壊す可能性のある正解済みの質問で検証されます。取り消し:直した質問より壊した質問の方が多かった。無効:検査(漏えい、出典の欠落、検証エラー)に通らなかったため、エージェントが修正して再試行する必要があります。",
   Hypotheses: "仮説",
+  "{kept} kept; only kept hypotheses are in the result. In each wave the agent proposes several hypotheses, each a change to the same ontology, and every one is scored on all train questions. Only the best is kept, and only if it answers more train questions than the ontology without it, again when the two are re-scored. Outranked: another hypothesis in the wave scored higher. Rolled back: the best of its wave, but no confirmed gain. Invalid: it failed a check (a leak, a missing citation or a validation error).":
+    "{kept} 件を採用。結果に含まれるのは採用された仮説だけです。各ウェーブでエージェントは同じオントロジーへの変更としていくつかの仮説を提案し、それぞれをすべての学習用の質問で採点します。採用されるのは最も良い仮説だけで、それも仮説なしのオントロジーより多くの質問に正解し、両方を再採点しても同じ結果になった場合に限ります。上位に負けた:同じウェーブの別の仮説の方が高得点でした。取り消し:ウェーブで最良でしたが、確認された改善がありませんでした。無効:検査(漏えい、出典の欠落、検証エラー)に通りませんでした。",
+  "Each wave scores every hypothesis on all train questions and keeps at most the best one. More per wave lets the agent compare more alternatives before committing, but each one costs a scoring of every train question.":
+    "各ウェーブでは、すべての仮説をすべての学習用の質問で採点し、最も良いものを最大 1 つだけ採用します。ウェーブあたりの数を増やすと、採用前により多くの候補を比較できますが、1 つごとにすべての学習用の質問の採点が必要です。",
+  "Gained: {gained}. Lost: {lost}.":
+    "正解になった質問:{gained}。不正解になった質問:{lost}。",
+  "Hypotheses per wave": "ウェーブあたりの仮説数",
+  "Kept: the best hypothesis of its wave, and it answered more train questions than the ontology without it, again when the two were re-scored. It is part of the result.":
+    "採用:ウェーブで最良の仮説で、仮説なしのオントロジーより多くの学習用の質問に正解し、両方を再採点しても同じでした。結果に含まれます。",
+  "Not kept: another hypothesis in the same wave scored higher. The agent may propose it again in a later wave.":
+    "不採用:同じウェーブの別の仮説の方が高得点でした。エージェントは後のウェーブで再提案できます。",
+  "Not kept: it failed a check (listed below). The agent may fix it and propose it again; that shows as a new hypothesis.":
+    "不採用:検査(下記)に通りませんでした。エージェントは修正して再提案できます。その場合は新しい仮説として表示されます。",
+  "Not kept: outranked": "不採用(上位に負けた)",
+  "Not kept: the best of its wave, but it did not answer more train questions than the ontology without it, or the gain did not hold up when the two were re-scored.":
+    "不採用:ウェーブで最良でしたが、仮説なしのオントロジーより多くの学習用の質問に正解しなかったか、再採点で改善が確認されませんでした。",
+  "Re-scored: {score} against {base}.": "再採点:{score} 対 {base}。",
+  "Score vs current": "得点(現行比)",
+  "Wave {wave}: it answered {score} of the train questions; the ontology without it answered {base}.":
+    "ウェーブ {wave}:この仮説は学習用の質問に {score} 問正解し、仮説なしのオントロジーは {base} 問正解しました。",
+  Wave: "ウェーブ",
+  "{count} hypotheses per wave": "ウェーブあたり {count} 件の仮説",
+  "{first}; re-scored {score} vs {base}": "{first}、再採点 {score} 対 {base}",
+  "{score} vs {base}": "{score} 対 {base}",
   "query log": "クエリログ",
   "The query log of the job that wrote this citation is not available: the job ran before the log was kept, or its result was loaded from another job.":
     "この出典を書いたジョブのクエリログはありません。ログを保存する前に実行されたジョブか、別のジョブの結果を読み込んでいます。",

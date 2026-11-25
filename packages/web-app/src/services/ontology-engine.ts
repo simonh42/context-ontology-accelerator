@@ -992,7 +992,11 @@ export interface GoldSetSession {
 }
 
 /** `kept`, `rolled back` or `invalid` (left for the agent to fix). */
-export type GoldSetHypothesisOutcome = "kept" | "rolled back" | "invalid";
+export type GoldSetHypothesisOutcome =
+  | "kept"
+  | "outranked"
+  | "rolled back"
+  | "invalid";
 
 /** One hypothesis the agent tested with `try`. */
 export interface GoldSetHypothesis {
@@ -1012,6 +1016,17 @@ export interface GoldSetHypothesis {
   problems?: string[];
   /** Train questions passing with every hypothesis kept so far. */
   trainPassedAfter?: number;
+  /** The wave it was scored in. */
+  wave?: number;
+  /** Train questions it answered correctly when its wave was scored. */
+  score?: number;
+  /** Train questions the ontology without it answered in the same wave. */
+  baseScore?: number;
+  /** For the best of its wave: both re-scored, to confirm the gain. */
+  confirmScore?: number;
+  confirmBaseScore?: number;
+  /** Why it was kept or not. */
+  outcomeDetail?: string;
 }
 
 export interface GoldSetQuestionResult {
@@ -1051,6 +1066,8 @@ export interface GoldSetJob {
   goldSetName?: string;
   /** Set when the job drew a random holdout; absent when it used the file's split. */
   holdoutPercent?: number;
+  /** Hypotheses per wave the job was started with; absent for older jobs. */
+  hypothesesPerWave?: number;
   trainCount?: number;
   holdoutCount?: number;
   trainPassedBefore?: number;
@@ -1095,6 +1112,8 @@ export async function startGoldSetValidation(
     timeoutMinutes: number;
     /** Hold out this percentage at random; omit to use the file's `split`. */
     holdoutPercent?: number;
+    /** Hypotheses proposed and scored per wave (1-10, default 5). */
+    hypothesesPerWave?: number;
   },
 ): Promise<GoldSetJob> {
   const base = goldSetBase(namespace, proposalId);
@@ -1109,6 +1128,9 @@ export async function startGoldSetValidation(
     timeoutMinutes: opts.timeoutMinutes,
     ...(opts.holdoutPercent !== undefined && {
       holdoutPercent: opts.holdoutPercent,
+    }),
+    ...(opts.hypothesesPerWave !== undefined && {
+      hypothesesPerWave: opts.hypothesesPerWave,
     }),
     clientToken: uploadId,
   });

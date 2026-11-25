@@ -161,29 +161,49 @@ export function HypothesisDetailModal({
           <Box variant="p">
             {h.outcome === "kept"
               ? t(
-                  "Kept: it fixed more questions than it broke, so it is part of the result.",
+                  "Kept: the best hypothesis of its wave, and it answered more train questions than the ontology without it, again when the two were re-scored. It is part of the result.",
                 )
-              : h.outcome === "rolled back"
+              : h.outcome === "outranked"
                 ? t(
-                    "Not kept: it fixed no more questions than it broke, so the ontology went back to the last kept version.",
+                    "Not kept: another hypothesis in the same wave scored higher. The agent may propose it again in a later wave.",
                   )
-                : h.outcome === "invalid"
+                : h.outcome === "rolled back"
                   ? t(
-                      "Not kept: it failed a check (listed below). The agent may fix it and test it again; that shows as a new hypothesis.",
+                      "Not kept: the best of its wave, but it did not answer more train questions than the ontology without it, or the gain did not hold up when the two were re-scored.",
                     )
-                  : t("Not decided yet.")}
+                  : h.outcome === "invalid"
+                    ? t(
+                        "Not kept: it failed a check (listed below). The agent may fix it and propose it again; that shows as a new hypothesis.",
+                      )
+                    : t("Not decided yet.")}
           </Box>
-          <Box variant="p">
-            {t(
-              "Tested on {tested} question(s); {rechecked} passing question(s) re-checked. Gained: {gained}. Lost: {lost}.",
-              {
-                tested: h.tested ?? 0,
-                rechecked: h.rechecked ?? 0,
+          {h.score !== undefined ? (
+            <Box variant="p">
+              {t(
+                "Wave {wave}: it answered {score} of the train questions; the ontology without it answered {base}.",
+                {
+                  wave: h.wave ?? "–",
+                  score: h.score,
+                  base: h.baseScore ?? "–",
+                },
+              )}
+              {h.confirmScore !== undefined
+                ? " " +
+                  t("Re-scored: {score} against {base}.", {
+                    score: h.confirmScore,
+                    base: h.confirmBaseScore ?? "–",
+                  })
+                : ""}
+            </Box>
+          ) : null}
+          {h.gained?.length || h.lost?.length ? (
+            <Box variant="p">
+              {t("Gained: {gained}. Lost: {lost}.", {
                 gained: h.gained?.length ? h.gained.join(", ") : t("none"),
                 lost: h.lost?.length ? h.lost.join(", ") : t("none"),
-              },
-            )}
-          </Box>
+              })}
+            </Box>
+          ) : null}
           {!!h.problems?.length && (
             <ul>
               {h.problems.map((p) => (

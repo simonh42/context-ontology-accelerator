@@ -51,6 +51,7 @@ def main(argv: list[str] | None = None) -> int:
     _common(va)
     va.add_argument("--out", type=Path, default=None, help="run directory (default: runs/gold-set-<time>)")
     va.add_argument("--max-sessions", type=int, default=4)
+    va.add_argument("--wave-size", type=int, default=5, help="hypotheses proposed and scored per wave (1-10)")
     va.add_argument("--timeout-minutes", type=float, default=60.0)
     va.add_argument("--idle-minutes", type=float, default=10.0)
     va.add_argument("--kiro-model", default=None, help="kiro-cli model for the agent that updates the ontology")
@@ -138,6 +139,7 @@ def main(argv: list[str] | None = None) -> int:
         kiro_model=args.kiro_model,
         cache_path=args.cache,
         docs_dir=args.docs,
+        wave_size=args.wave_size,
     )
     result = harness.run()
     n_h = len(gold.holdout)

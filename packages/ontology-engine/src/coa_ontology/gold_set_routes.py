@@ -42,6 +42,7 @@ class StartGoldSetRequest(BaseModel):
     max_sessions: int = Field(default=4, ge=1, le=10, alias="maxSessions")
     timeout_minutes: int = Field(default=60, ge=5, le=240, alias="timeoutMinutes")
     holdout_percent: int | None = Field(default=None, ge=0, le=80, alias="holdoutPercent")
+    hypotheses_per_wave: int = Field(default=5, ge=1, le=10, alias="hypothesesPerWave")
 
 
 def _proposal(proposal_id: str, namespace: str) -> dict[str, Any]:
@@ -136,6 +137,7 @@ def start_gold_set_validation(proposal_id: str, body: StartGoldSetRequest, names
         "holdout_count": n_holdout,
         "max_sessions": body.max_sessions,
         "timeout_minutes": body.timeout_minutes,
+        "wave_size": body.hypotheses_per_wave,
         "applied": False,
     }
     if body.holdout_percent is not None:
@@ -205,6 +207,7 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
         "error": job.get("error"),
         "goldSetName": job.get("gold_set_name"),
         "holdoutPercent": _int(job.get("holdout_percent")),
+        "hypothesesPerWave": _int(job.get("wave_size")),
         "trainCount": _int(job.get("train_count")),
         "holdoutCount": _int(job.get("holdout_count")),
         "trainPassedBefore": _int(job.get("train_passed_before")),
@@ -243,6 +246,12 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
                     "changedCount": _int(h.get("changed_count")),
                     "problems": list(h.get("problems") or []),
                     "trainPassedAfter": _int(h.get("train_passed_after")),
+                    "wave": _int(h.get("wave")),
+                    "score": _int(h.get("score")),
+                    "baseScore": _int(h.get("base_score")),
+                    "confirmScore": _int(h.get("confirm_score")),
+                    "confirmBaseScore": _int(h.get("confirm_base_score")),
+                    "outcomeDetail": h.get("outcome_detail") or None,
                 }
             )
             for h in job.get("hypotheses") or []
