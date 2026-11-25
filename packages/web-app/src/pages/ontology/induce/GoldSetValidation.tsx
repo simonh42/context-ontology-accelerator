@@ -748,7 +748,7 @@ export function GoldSetValidation({
       <Modal
         visible={dialogOpen}
         onDismiss={onDialogDismiss}
-        header={t("Validate via Gold Set")}
+        header={t("Validate via Competency Questions")}
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
@@ -775,11 +775,11 @@ export function GoldSetValidation({
         <SpaceBetween size="m">
           <Box variant="p">
             {t(
-              "An agent edits this proposal's ontology and R2RML until COA answers every train question in the gold set correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.",
+              "An agent edits this proposal's ontology and R2RML until COA answers every train competency question correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.",
             )}
           </Box>
           <FormField
-            label={t("Gold set (YAML)")}
+            label={t("Competency questions (YAML)")}
             description={t(
               "Questions with their expected answers. See docs/design/validate-via-gold-set.md for the format.",
             )}
@@ -887,7 +887,7 @@ export function GoldSetValidation({
                       loading={confirming}
                       disabled={confirmationRunning}
                       hint={t(
-                        "Replays the gold set through the real deployment instead of the in-process check: it creates a throwaway namespace, registers the same database, induces a proposal, swaps in the auto-modified ontology and R2RML, accepts it, asks every gold question through the normal query API (all tiers and guardrails), then deletes the namespace. Your proposal is not changed. It takes about as long as setting up a namespace, and registering the source rewrites the database secret's access policy.",
+                        "Replays the competency questions through the real deployment instead of the in-process check: it creates a throwaway namespace, registers the same database, induces a proposal, swaps in the auto-modified ontology and R2RML, accepts it, asks every competency question through the normal query API (all tiers and guardrails), then deletes the namespace. Your proposal is not changed. It takes about as long as setting up a namespace, and registering the source rewrites the database secret's access policy.",
                       )}
                     >
                       {t("Confirm in scratch namespace")}
@@ -906,7 +906,7 @@ export function GoldSetValidation({
                 )
               }
             >
-              {t("Validate via Gold Set")}
+              {t("Validate via Competency Questions")}
             </Header>
           }
         >
@@ -1043,7 +1043,7 @@ export function GoldSetValidation({
                 empty={
                   <Box textAlign="center" color="text-body-secondary">
                     {t(
-                      "Scoring your current ontology against the gold questions. kiro-cli starts when that finishes.",
+                      "Scoring your current ontology against the competency questions. kiro-cli starts when that finishes.",
                     )}
                   </Box>
                 }

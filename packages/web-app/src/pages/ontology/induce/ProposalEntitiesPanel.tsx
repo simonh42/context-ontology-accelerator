@@ -419,15 +419,15 @@ export function ProposalEntitiesPanel({
         headerDescription={
           autoModification === "before"
             ? t(
-                "The proposal as saved. The Validate via Gold Set result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.",
+                "The proposal as saved. The Validate via Competency Questions result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.",
               )
             : autoModification === "after"
               ? t(
-                  "Includes the applied Validate via Gold Set changes. Select a class to view its relationships, attributes, and mappings.",
+                  "Includes the applied Validate via Competency Questions changes. Select a class to view its relationships, attributes, and mappings.",
                 )
               : autoModification === "preview"
                 ? t(
-                    "The ontology as Validate via Gold Set changed it, read-only until you apply it. Select a class to view its relationships, attributes, and mappings.",
+                    "The ontology as Validate via Competency Questions changed it, read-only until you apply it. Select a class to view its relationships, attributes, and mappings.",
                   )
                 : t(
                     "Select a class to view its relationships, attributes, and mappings.",

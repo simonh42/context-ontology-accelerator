@@ -1339,7 +1339,7 @@ export function ProposalDetailPage() {
                   </ButtonWithHint>
                   <ButtonWithHint
                     hint={t(
-                      "An agent updates the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
+                      "An agent updates the ontology and R2RML until COA answers a set of competency questions correctly. You review the result before applying it.",
                     )}
                     onClick={() => setGoldSetOpen(true)}
                     disabled={
@@ -1348,7 +1348,7 @@ export function ProposalDetailPage() {
                       proposal.source_type === "UNSTRUCTURED"
                     }
                   >
-                    {t("Validate via Gold Set")}
+                    {t("Validate via Competency Questions")}
                   </ButtonWithHint>
                   <ButtonWithHint
                     hint={t(
@@ -1760,7 +1760,7 @@ export function ProposalDetailPage() {
                 headerDescription={
                   showAutoModified
                     ? t(
-                        "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
+                        "The ontology as Validate via Competency Questions changed it. Apply it to make it the proposal.",
                       )
                     : originalClassCount > MAX_GRAPH_CLASSES
                       ? undefined
