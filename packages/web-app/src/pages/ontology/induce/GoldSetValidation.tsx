@@ -478,6 +478,7 @@ export function GoldSetValidation({
   onAutoModifiedOntology,
   onAutoModificationState,
   onEvidence,
+  onActiveChange,
 }: {
   namespaceId: string;
   proposalId: string;
@@ -503,6 +504,8 @@ export function GoldSetValidation({
    * citations point to), fetched once per job; null when the job has none.
    */
   onEvidence?: (log: EvidenceLog | null) => void;
+  /** True from the moment a run is started until it (and any confirmation) ends. */
+  onActiveChange?: (active: boolean) => void;
 }) {
   const { t } = useAppI18n();
   const apiClient = useApiClient();
@@ -643,6 +646,12 @@ export function GoldSetValidation({
   }, [proposalId, load]);
 
   const active = goldSetJobIsActive(job);
+  const activeCallback = useRef(onActiveChange);
+  activeCallback.current = onActiveChange;
+  const busy = active || starting;
+  useEffect(() => {
+    activeCallback.current?.(busy);
+  }, [busy]);
   const jobId = job?.jobId;
   useEffect(() => {
     if (!active || !jobId) return;
@@ -956,18 +965,31 @@ export function GoldSetValidation({
                   label: t("Downloads"),
                   value: job.downloads ? (
                     <SpaceBetween direction="horizontal" size="xs">
-                      <Link href={job.downloads.ontologyUrl} external>
-                        ontology.ttl
-                      </Link>
-                      <Link href={job.downloads.r2rmlUrl} external>
-                        r2rml.ttl
-                      </Link>
-                      <Link href={job.downloads.diffUrl} external>
-                        {t("diff")}
-                      </Link>
-                      <Link href={job.downloads.reportUrl} external>
-                        {t("report")}
-                      </Link>
+                      {job.downloads.ontologyUrl && (
+                        <Link href={job.downloads.ontologyUrl} external>
+                          ontology.ttl
+                        </Link>
+                      )}
+                      {job.downloads.r2rmlUrl && (
+                        <Link href={job.downloads.r2rmlUrl} external>
+                          r2rml.ttl
+                        </Link>
+                      )}
+                      {job.downloads.diffUrl && (
+                        <Link href={job.downloads.diffUrl} external>
+                          {t("diff")}
+                        </Link>
+                      )}
+                      {job.downloads.reportUrl && (
+                        <Link href={job.downloads.reportUrl} external>
+                          {t("report")}
+                        </Link>
+                      )}
+                      {job.downloads.transcriptUrl && (
+                        <Link href={job.downloads.transcriptUrl} external>
+                          transcript.log
+                        </Link>
+                      )}
                       {job.downloads.evidenceUrl && (
                         <Link href={job.downloads.evidenceUrl} external>
                           {t("query log")}
@@ -982,7 +1004,9 @@ export function GoldSetValidation({
             />
             {job.status === "completed" &&
               job.downloads?.ontologyBeforeUrl &&
-              job.downloads?.r2rmlBeforeUrl && (
+              job.downloads?.r2rmlBeforeUrl &&
+              job.downloads.ontologyUrl &&
+              job.downloads.r2rmlUrl && (
                 <SpaceBetween size="xs">
                   <GoldSetFileDiff
                     title={t("Ontology diff: original and auto-modified")}

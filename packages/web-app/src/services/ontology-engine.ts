@@ -1082,15 +1082,18 @@ export interface GoldSetJob {
   triplesRemoved?: number;
   applied?: boolean;
   downloads?: {
-    ontologyUrl: string;
-    r2rmlUrl: string;
-    diffUrl: string;
-    reportUrl: string;
+    /** The updated files and report; present for every completed job, absent for a failed one. */
+    ontologyUrl?: string;
+    r2rmlUrl?: string;
+    diffUrl?: string;
+    reportUrl?: string;
     /** The files the job started from; absent for jobs run before they were kept. */
     ontologyBeforeUrl?: string;
     r2rmlBeforeUrl?: string;
     /** The queries and profiles the evidence citations point to; absent for older jobs. */
     evidenceUrl?: string;
+    /** What the kiro-cli agent did; completed and failed jobs, once the run has ended. */
+    transcriptUrl?: string;
   };
   confirmation?: GoldSetConfirmation;
 }

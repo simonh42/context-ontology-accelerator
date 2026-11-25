@@ -382,6 +382,49 @@ describe("GoldSetValidation", () => {
     expect(await screen.findByText("No hypothesis tested yet.")).toBeTruthy();
   });
 
+  it.each([
+    ["running", true],
+    ["completed", false],
+  ] as const)(
+    "tells the page whether a %s job is in progress",
+    async (status, active) => {
+      window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+      api.getGoldSetValidationJob.mockResolvedValue({ ...COMPLETED, status });
+      const onActiveChange = vi.fn();
+      render(
+        <GoldSetValidation
+          namespaceId="ns-1"
+          proposalId="p-1"
+          dialogOpen={false}
+          onDialogDismiss={() => {}}
+          readOnly={false}
+          onApplied={() => {}}
+          onActiveChange={onActiveChange}
+        />,
+      );
+      await waitFor(() =>
+        expect(api.getGoldSetValidationJob).toHaveBeenCalled(),
+      );
+      await waitFor(() =>
+        expect(onActiveChange).toHaveBeenLastCalledWith(active),
+      );
+    },
+  );
+
+  it("links the transcript of a failed job", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      status: "failed",
+      error: "RuntimeError: boom",
+      downloads: { transcriptUrl: "https://s3/t" },
+    });
+    renderPanel();
+    const link = await screen.findByText("transcript.log");
+    expect(link.closest("a")?.getAttribute("href")).toBe("https://s3/t");
+    expect(screen.queryByText("ontology.ttl")).toBeNull();
+  });
+
   it("shows every gained question on hover when the list is shortened", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
     const gained = Array.from({ length: 9 }, (_, i) => `q${i + 1}`);

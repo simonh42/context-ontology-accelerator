@@ -43,6 +43,8 @@ ARTIFACTS = {
     # The queries and profiles the agent ran, so the console can show what an
     # evidence citation (sql:S9, profile:t.c) points to. Absent for older jobs.
     "evidence": ("evidence.jsonl", "application/x-ndjson"),
+    # What kiro-cli did, for diagnosis. Uploaded when the run ends, failed or not.
+    "transcript": ("transcript.log", "text/plain"),
 }
 # Artifacts every completed job has; the rest exist only for newer jobs.
 REQUIRED_ARTIFACTS = ("ontology", "r2rml", "diff", "report")

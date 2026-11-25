@@ -256,10 +256,14 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         on_progress=on_progress,
     )
     feed = _HypothesisFeed(harness.harness_dir / "hypotheses.jsonl", lambda rows: update({"hypotheses": rows}))
-    with _Heartbeat(lambda: update({"heartbeat": jobs.now()})), feed:
-        result = harness.run()
-
     run = out / "run"
+    try:
+        with _Heartbeat(lambda: update({"heartbeat": jobs.now()})), feed:
+            result = harness.run()
+    finally:
+        # Uploaded whether the run succeeded or not: a failed run is when it matters most.
+        _upload_diagnostics(jobs, run, namespace, proposal_id, job_id)
+
     fixed = run / "fixed"
     diff = (fixed / "ontology.diff").read_text("utf-8") + (fixed / "r2rml.diff").read_text("utf-8")
     for name, text in (
@@ -269,23 +273,6 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         ("report", (run / "report.md").read_text("utf-8")),
     ):
         jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
-    # What every sql:/profile: citation points to (the harness's own log, not the
-    # agent's files). Checker runs are left out: they repeat the gold questions' SQL
-    # and are not citations a reviewer looks up.
-    evidence = harness.harness_dir / "evidence.jsonl"
-    if evidence.exists():
-        jobs.put_text(
-            jobs.artifact_key(namespace, proposal_id, job_id, "evidence"),
-            _citable_evidence(evidence.read_text("utf-8", errors="replace")),
-            jobs.ARTIFACTS["evidence"][1],
-        )
-    # For diagnosis: what the agent did and which hypotheses it tried. Not listed as
-    # downloads (the API does not know them); read them from the bucket.
-    for name, content_type in (("transcript.log", "text/plain"), ("hypotheses.jsonl", "application/x-ndjson")):
-        if (run / name).exists():
-            key = f"{jobs.PREFIX}/{namespace}/{proposal_id}/jobs/{job_id}/{name}"
-            jobs.put_text(key, (run / name).read_text("utf-8", errors="replace"), content_type)
-
     before = {r.qid: r for r in result.before.evaluation.results}
     after = {r.qid: r for r in result.after.evaluation.results}
     questions = []
@@ -317,6 +304,33 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
             "triples_removed": sum(1 for line in diff.splitlines() if line.startswith("- ")),
         }
     )
+
+
+def _upload_diagnostics(jobs: Any, run: Path, namespace: str, proposal_id: str, job_id: str) -> None:
+    """Upload the run's diagnostics, whether it succeeded or not.
+
+    That is what the agent did (transcript.log), the hypotheses it tried, and the queries
+    and profiles its evidence citations point to (evidence.jsonl). The transcript and the
+    query log are downloads.
+    """
+    evidence = run / "harness" / "evidence.jsonl"
+    if evidence.exists():
+        try:
+            jobs.put_text(
+                jobs.artifact_key(namespace, proposal_id, job_id, "evidence"),
+                _citable_evidence(evidence.read_text("utf-8", errors="replace")),
+                jobs.ARTIFACTS["evidence"][1],
+            )
+        except Exception:  # noqa: BLE001 — never hide the run's own result or error
+            traceback.print_exc()
+    for name, content_type in (("transcript.log", "text/plain"), ("hypotheses.jsonl", "application/x-ndjson")):
+        if not (run / name).exists():
+            continue
+        key = f"{jobs.PREFIX}/{namespace}/{proposal_id}/jobs/{job_id}/{name}"
+        try:
+            jobs.put_text(key, (run / name).read_text("utf-8", errors="replace"), content_type)
+        except Exception:  # noqa: BLE001 — never hide the run's own result or error
+            traceback.print_exc()
 
 
 def _source_jdbc_configuration(namespace: str, r2rml: str) -> dict[str, Any]:

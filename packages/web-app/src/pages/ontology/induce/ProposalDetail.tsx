@@ -615,6 +615,8 @@ export function ProposalDetailPage() {
   const [updating, setUpdating] = useState(false);
   const [validating, setValidating] = useState(false);
   const [goldSetOpen, setGoldSetOpen] = useState(false);
+  // A Validate via Gold Set run (or its confirmation) is in progress.
+  const [goldSetRunning, setGoldSetRunning] = useState(false);
   const [validation, setValidation] = useState<ProposalValidationJob | null>(
     null,
   );
@@ -1338,14 +1340,21 @@ export function ProposalDetailPage() {
                     {t("Validate")}
                   </ButtonWithHint>
                   <ButtonWithHint
-                    hint={t(
-                      "An agent updates the ontology and R2RML until COA answers a set of competency questions correctly. You review the result before applying it.",
-                    )}
+                    hint={
+                      goldSetRunning
+                        ? t(
+                            "Validate via Competency Questions is running. You can start another run when it finishes.",
+                          )
+                        : t(
+                            "An agent updates the ontology and R2RML until COA answers a set of competency questions correctly. You review the result before applying it.",
+                          )
+                    }
                     onClick={() => setGoldSetOpen(true)}
                     disabled={
                       isReadOnly ||
                       !hasComputedOntology ||
-                      proposal.source_type === "UNSTRUCTURED"
+                      proposal.source_type === "UNSTRUCTURED" ||
+                      goldSetRunning
                     }
                   >
                     {t("Validate via Competency Questions")}
@@ -1469,6 +1478,7 @@ export function ProposalDetailPage() {
                 onAutoModifiedOntology={setAutoModified}
                 onEvidence={setEvidenceLog}
                 onAutoModificationState={setAutoModificationState}
+                onActiveChange={setGoldSetRunning}
               />
             )}
             {validation && (

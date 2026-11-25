@@ -227,3 +227,21 @@ def test_hypothesis_rows_carry_the_wave_scores() -> None:
         61,
         59,
     )
+
+
+def test_diagnostics_upload_the_transcript_where_the_api_links_it(tmp_path: Path) -> None:
+    from coa_ontology import gold_set_jobs
+
+    (tmp_path / "transcript.log").write_text("kiro-cli output", encoding="utf-8")
+    jobs = MagicMock(PREFIX=gold_set_jobs.PREFIX)
+    worker._upload_diagnostics(jobs, tmp_path, "ns", "p", "j")
+    key, text, content_type = jobs.put_text.call_args.args
+    assert key == gold_set_jobs.artifact_key("ns", "p", "j", "transcript")
+    assert (text, content_type) == ("kiro-cli output", "text/plain")
+
+
+def test_diagnostics_never_raise(tmp_path: Path) -> None:
+    (tmp_path / "transcript.log").write_text("x", encoding="utf-8")
+    jobs = MagicMock(PREFIX="gold-sets")
+    jobs.put_text.side_effect = RuntimeError("s3 down")
+    worker._upload_diagnostics(jobs, tmp_path, "ns", "p", "j")  # does not raise

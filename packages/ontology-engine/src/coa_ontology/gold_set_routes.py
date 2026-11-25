@@ -276,15 +276,18 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
         "triplesRemoved": _int(job.get("triples_removed")),
         "applied": bool(job.get("applied")),
     }
-    if out["status"] == "completed":
+    if out["status"] in ("completed", "failed"):
         ns, pid, jid = namespace, job["proposal_id"], job["job_id"]
+        completed = out["status"] == "completed"
         downloads = {}
         for name in jobs.ARTIFACTS:
             key = jobs.artifact_key(ns, pid, jid, name)
-            # Jobs from before the inputs were kept have no before/ files.
-            if name in jobs.REQUIRED_ARTIFACTS or jobs.object_size(key) is not None:
+            # A completed job always has the required files; anything else (the inputs,
+            # the transcript, or any file of a failed job) is linked only when it exists.
+            if (completed and name in jobs.REQUIRED_ARTIFACTS) or jobs.object_size(key) is not None:
                 downloads[f"{name}Url"] = jobs.presign_get(key)
-        out["downloads"] = downloads
+        if downloads:
+            out["downloads"] = downloads
     conf = _sweep_confirmation(job, namespace)
     if isinstance(conf, dict):
         out["confirmation"] = {

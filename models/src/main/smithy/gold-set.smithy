@@ -460,7 +460,7 @@ structure GoldSetQuestionResult {
     /// Allowed difference for numbers (0 when exact).
     tolerance: Double
 
-    /// What the fixed ontology's answer returned, as text, or why it returned nothing.
+    /// What the updated ontology's answer returned, as text, or why it returned nothing.
     generated: String
 }
 
@@ -471,10 +471,10 @@ list GoldSetQuestionResultList {
 
 /// Presigned download links for a gold set job's artifacts (valid for 1 hour).
 structure GoldSetDownloads {
-    /// The fixed ontology Turtle.
+    /// The updated ontology Turtle.
     ontologyUrl: PresignedUrl
 
-    /// The fixed R2RML Turtle.
+    /// The updated R2RML Turtle.
     r2rmlUrl: PresignedUrl
 
     /// Every added and removed triple.
@@ -494,6 +494,10 @@ structure GoldSetDownloads {
     /// ontology's evidence citations (sql:S9, profile:table.column) point to.
     /// Absent for jobs run before it was kept.
     evidenceUrl: PresignedUrl
+
+    /// What the kiro-cli agent did (plain text). Present for completed and failed
+    /// jobs once the run has ended; a failed job's downloads may hold only this.
+    transcriptUrl: PresignedUrl
 }
 
 /// A scratch-namespace confirmation of a gold set job.

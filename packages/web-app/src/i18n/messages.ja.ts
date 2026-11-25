@@ -2617,6 +2617,8 @@ export const MESSAGES_JA = {
     "エージェントが、COA がコンピテンシー質問に正しく答えるまでオントロジーと R2RML を更新します。適用する前に結果を確認できます。",
   "An agent edits this proposal's ontology and R2RML until COA answers every train competency question correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.":
     "エージェントが、COA がすべての学習用コンピテンシー質問に正しく答えるまで、このプロポーザルのオントロジーと R2RML を編集します。ホールドアウトの質問は測定にのみ使います。結果を適用するまでプロポーザルは変更されません。",
+  "Validate via Competency Questions is running. You can start another run when it finishes.":
+    "コンピテンシー質問で検証を実行中です。終了すると次の実行を開始できます。",
   Start: "開始",
   "Competency questions (YAML)": "コンピテンシー質問 (YAML)",
   "Questions with their expected answers. See docs/design/validate-via-gold-set.md for the format.":

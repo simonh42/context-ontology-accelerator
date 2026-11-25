@@ -340,6 +340,25 @@ class TestJobView:
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
         assert body["downloads"]["evidenceUrl"].endswith(f"/jobs/{job_id}/evidence.jsonl")
 
+    def test_completed_job_links_its_transcript_when_uploaded(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _complete(env)
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "transcript")] = "kiro-cli output"
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["downloads"]["transcriptUrl"].endswith(f"/jobs/{job_id}/transcript.log")
+
+    def test_failed_job_links_only_its_transcript(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _start(env).json()["jobId"]
+        env.update_job(NS, job_id, {"status": "failed", "error": "RuntimeError: boom"})
+        url = f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}"
+        assert "downloads" not in env.client.get(url, params={"namespace": NS}).json()
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "transcript")] = "kiro-cli output"
+        body = env.client.get(url, params={"namespace": NS}).json()
+        assert set(body["downloads"]) == {"transcriptUrl"}
+
     def test_questions_carry_their_expected_answers_from_the_gold_set(self, env: FakeJobs) -> None:
         from coa_ontology import gold_set_jobs
 
