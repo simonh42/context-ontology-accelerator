@@ -757,7 +757,7 @@ export function GoldSetValidation({
       <Modal
         visible={dialogOpen}
         onDismiss={onDialogDismiss}
-        header={t("Validate via Competency Questions")}
+        header={t("Update Ontology wrt Competency Questions")}
         footer={
           <Box float="right">
             <SpaceBetween direction="horizontal" size="xs">
@@ -915,7 +915,7 @@ export function GoldSetValidation({
                 )
               }
             >
-              {t("Validate via Competency Questions")}
+              {t("Update Ontology wrt Competency Questions")}
             </Header>
           }
         >

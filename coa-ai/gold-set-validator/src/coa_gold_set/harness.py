@@ -465,7 +465,7 @@ def _markdown(gold: GoldSet, result: RunResult, diffs: dict) -> str:
     b, a = result.before, result.after
     n_t, n_h = len(gold.train), len(gold.holdout)
     lines = [
-        f"# Validate via Competency Questions: {gold.name}",
+        f"# Update Ontology wrt Competency Questions: {gold.name}",
         "",
         "| | Before | After |",
         "|---|---|---|",

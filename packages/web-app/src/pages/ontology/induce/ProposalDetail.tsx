@@ -1343,7 +1343,7 @@ export function ProposalDetailPage() {
                     hint={
                       goldSetRunning
                         ? t(
-                            "Validate via Competency Questions is running. You can start another run when it finishes.",
+                            "Update Ontology wrt Competency Questions is running. You can start another run when it finishes.",
                           )
                         : t(
                             "An agent updates the ontology and R2RML until COA answers a set of competency questions correctly. You review the result before applying it.",
@@ -1357,7 +1357,7 @@ export function ProposalDetailPage() {
                       goldSetRunning
                     }
                   >
-                    {t("Validate via Competency Questions")}
+                    {t("Update Ontology wrt Competency Questions")}
                   </ButtonWithHint>
                   <ButtonWithHint
                     hint={t(
@@ -1770,7 +1770,7 @@ export function ProposalDetailPage() {
                 headerDescription={
                   showAutoModified
                     ? t(
-                        "The ontology as Validate via Competency Questions changed it. Apply it to make it the proposal.",
+                        "The ontology as changed by Update Ontology wrt Competency Questions. Apply it to make it the proposal.",
                       )
                     : originalClassCount > MAX_GRAPH_CLASSES
                       ? undefined

@@ -869,7 +869,7 @@ export function OntologyPage() {
                           value: "minimal",
                           label: t("Minimal (no AI)"),
                           description: t(
-                            "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Validate via Competency Questions to fill in the meaning.",
+                            "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Update Ontology wrt Competency Questions to fill in the meaning.",
                           ),
                         },
                       ]}

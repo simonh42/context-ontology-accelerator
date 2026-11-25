@@ -1810,17 +1810,17 @@ export const MESSAGES_JA = {
   Lost: "不正解になった質問",
   Decided: "判定時刻",
   "After auto-modification, not applied": "自動修正後(未適用)",
-  "The ontology as Validate via Competency Questions changed it, read-only until you apply it. Select a class to view its relationships, attributes, and mappings.":
-    "Validate via Competency Questions が変更したオントロジーです。適用するまで読み取り専用です。クラスを選択すると、関係、属性、マッピングが表示されます。",
+  "The ontology as changed by Update Ontology wrt Competency Questions, read-only until you apply it. Select a class to view its relationships, attributes, and mappings.":
+    "「コンピテンシー質問に基づいてオントロジーを更新」が変更したオントロジーです。適用するまで読み取り専用です。クラスを選択すると、関係、属性、マッピングが表示されます。",
   "Ontology version": "オントロジーのバージョン",
   "Before auto-modification": "自動修正前",
   "After auto-modification": "自動修正後",
-  "The proposal as saved. The Validate via Competency Questions result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.":
-    "保存されている提案です。Validate via Competency Questions の結果は、適用するまでオントロジーグラフの「自動修正後」ビューに表示されます。クラスを選択すると、関係、属性、マッピングが表示されます。",
-  "Includes the applied Validate via Competency Questions changes. Select a class to view its relationships, attributes, and mappings.":
-    "適用した Validate via Competency Questions の変更を含みます。クラスを選択すると、関係、属性、マッピングが表示されます。",
-  "The ontology as Validate via Competency Questions changed it. Apply it to make it the proposal.":
-    "Validate via Competency Questions が変更した後のオントロジーです。適用すると提案に反映されます。",
+  "The proposal as saved. The Update Ontology wrt Competency Questions result is in the Auto-modified view of the ontology graph until you apply it. Select a class to view its relationships, attributes, and mappings.":
+    "保存されている提案です。「コンピテンシー質問に基づいてオントロジーを更新」の結果は、適用するまでオントロジーグラフの「自動修正後」ビューに表示されます。クラスを選択すると、関係、属性、マッピングが表示されます。",
+  "Includes the applied changes from Update Ontology wrt Competency Questions. Select a class to view its relationships, attributes, and mappings.":
+    "適用した「コンピテンシー質問に基づいてオントロジーを更新」の変更を含みます。クラスを選択すると、関係、属性、マッピングが表示されます。",
+  "The ontology as changed by Update Ontology wrt Competency Questions. Apply it to make it the proposal.":
+    "「コンピテンシー質問に基づいてオントロジーを更新」が変更した後のオントロジーです。適用すると提案に反映されます。",
   "Couldn't load the auto-modified ontology: {error}":
     "自動修正後のオントロジーを読み込めませんでした: {error}",
   "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.":
@@ -2612,13 +2612,14 @@ export const MESSAGES_JA = {
   "A preferred label cannot also be added as a variant":
     "優先ラベルと同じものは表記ゆれとして追加できません",
   // Validate via Gold Set (proposal page).
-  "Validate via Competency Questions": "コンピテンシー質問で検証",
+  "Update Ontology wrt Competency Questions":
+    "コンピテンシー質問に基づいてオントロジーを更新",
   "An agent updates the ontology and R2RML until COA answers a set of competency questions correctly. You review the result before applying it.":
     "エージェントが、COA がコンピテンシー質問に正しく答えるまでオントロジーと R2RML を更新します。適用する前に結果を確認できます。",
   "An agent edits this proposal's ontology and R2RML until COA answers every train competency question correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.":
     "エージェントが、COA がすべての学習用コンピテンシー質問に正しく答えるまで、このプロポーザルのオントロジーと R2RML を編集します。ホールドアウトの質問は測定にのみ使います。結果を適用するまでプロポーザルは変更されません。",
-  "Validate via Competency Questions is running. You can start another run when it finishes.":
-    "コンピテンシー質問で検証を実行中です。終了すると次の実行を開始できます。",
+  "Update Ontology wrt Competency Questions is running. You can start another run when it finishes.":
+    "「コンピテンシー質問に基づいてオントロジーを更新」を実行中です。終了すると次の実行を開始できます。",
   Start: "開始",
   "Competency questions (YAML)": "コンピテンシー質問 (YAML)",
   "Questions with their expected answers. See docs/design/validate-via-gold-set.md for the format.":
@@ -2701,6 +2702,6 @@ export const MESSAGES_JA = {
   "First run": "最初の実行",
   "Resumed with feedback": "フィードバック付きで再開",
   "Resumed after going silent": "応答停止後に再開",
-  "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Validate via Competency Questions to fill in the meaning.":
-    "テーブルごとに 1 つのクラス、列ごとに 1 つのプロパティを、データベースの名前のまま作成します。ソースまたはデータスチュワードが提供したメタデータだけを使い、グラウンディング、AI が書いた説明、AI が推定したキー、モデルの呼び出しはありません。内容を確認するか、「コンピテンシー質問で検証」で意味を補ってください。",
+  "One class per table and one property per column, named after the database. Only metadata from the source or a data steward; no grounding, no AI-written descriptions, no AI-inferred keys, no model calls. Review it, or use Update Ontology wrt Competency Questions to fill in the meaning.":
+    "テーブルごとに 1 つのクラス、列ごとに 1 つのプロパティを、データベースの名前のまま作成します。ソースまたはデータスチュワードが提供したメタデータだけを使い、グラウンディング、AI が書いた説明、AI が推定したキー、モデルの呼び出しはありません。内容を確認するか、「コンピテンシー質問に基づいてオントロジーを更新」で意味を補ってください。",
 } as const;
