@@ -40,6 +40,9 @@ ARTIFACTS = {
     # (the proposal itself may have moved on, e.g. after Apply).
     "ontologyBefore": ("before/ontology.ttl", "text/turtle"),
     "r2rmlBefore": ("before/r2rml.ttl", "text/turtle"),
+    # The queries and profiles the agent ran, so the console can show what an
+    # evidence citation (sql:S9, profile:t.c) points to. Absent for older jobs.
+    "evidence": ("evidence.jsonl", "application/x-ndjson"),
 }
 # Artifacts every completed job has; the rest exist only for newer jobs.
 REQUIRED_ARTIFACTS = ("ontology", "r2rml", "diff", "report")

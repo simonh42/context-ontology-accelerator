@@ -215,7 +215,19 @@ def run_sql(workspace: Path, harness: Path) -> int:
     text = sqlfirst.render(qid, sql, result_columns, rows, cut, matches)
     log_evidence(
         harness,
-        {"kind": "sql", "id": qid, "tables": tables, "columns": columns, "matches": matches, "text": text},
+        {
+            "kind": "sql",
+            "id": qid,
+            "sql": sql,
+            "tables": tables,
+            "columns": columns,
+            "result_columns": result_columns,
+            "rows": rows[: sqlfirst.MAX_ROWS_SHOWN],
+            "row_count": len(rows),
+            "cut": cut,
+            "matches": matches,
+            "text": text,
+        },
     )
     print(text, end="")
     return 0

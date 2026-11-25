@@ -64,6 +64,7 @@ import {
 } from "./grounding";
 import { ConstraintPanel } from "./ConstraintPanel";
 import { type AutoModifiedFiles, GoldSetValidation } from "./GoldSetValidation";
+import { CitationProvider, CitedTurtle, type EvidenceLog } from "./citations";
 import {
   type ProposalVersion,
   ProposalVersionSwitch,
@@ -810,6 +811,8 @@ export function ProposalDetailPage() {
   const [autoModified, setAutoModified] = useState<
     AutoModifiedFiles | { error: string } | null
   >(null);
+  // The latest gold set job's query log: what scl:evidence citations point to.
+  const [evidenceLog, setEvidenceLog] = useState<EvidenceLog | null>(null);
   const [autoModificationState, setAutoModificationState] = useState<
     "before" | "after" | null
   >(null);
@@ -1266,515 +1269,541 @@ export function ProposalDetailPage() {
   const hasComputedOntology = proposalHasComputedOntology(proposal.status);
 
   return (
-    <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <SpaceBetween size="m">
-          <Header
-            variant="h1"
-            info={
-              <InfoPopover
-                header={t("Reviewing a proposal")}
-                ariaLabel={t("About proposals")}
-              >
-                <SpaceBetween size="xs">
-                  <Box variant="p">
-                    {t(
-                      "A proposal is a draft ontology generated from your data source. It is not live yet.",
-                    )}
-                  </Box>
-                  <Box variant="p">
-                    {t(
-                      "Review and edit the classes, properties, and mappings, then Accept to merge it into this namespace's ontology.",
-                    )}
-                  </Box>
-                </SpaceBetween>
-              </InfoPopover>
-            }
-            actions={
-              <SpaceBetween
-                direction="horizontal"
-                size="xs"
-                alignItems="center"
-              >
-                <Button
-                  onClick={() =>
-                    navigate(`/namespaces/${namespaceId}/ontology`)
-                  }
+    <CitationProvider log={evidenceLog}>
+      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <SpaceBetween size="m">
+            <Header
+              variant="h1"
+              info={
+                <InfoPopover
+                  header={t("Reviewing a proposal")}
+                  ariaLabel={t("About proposals")}
                 >
-                  {t("Back")}
-                </Button>
-                <Button iconName="refresh" onClick={refresh}>
-                  {t("Refresh")}
-                </Button>
-                <ButtonWithHint
-                  hint={t(
-                    "Saves your edits (Turtle, R2RML, grounding choices) to the draft without accepting it.",
-                  )}
-                  onClick={saveChanges}
-                  loading={updating}
-                  disabled={!dirty || isReadOnly}
+                  <SpaceBetween size="xs">
+                    <Box variant="p">
+                      {t(
+                        "A proposal is a draft ontology generated from your data source. It is not live yet.",
+                      )}
+                    </Box>
+                    <Box variant="p">
+                      {t(
+                        "Review and edit the classes, properties, and mappings, then Accept to merge it into this namespace's ontology.",
+                      )}
+                    </Box>
+                  </SpaceBetween>
+                </InfoPopover>
+              }
+              actions={
+                <SpaceBetween
+                  direction="horizontal"
+                  size="xs"
+                  alignItems="center"
                 >
-                  {t("Save changes")}
-                </ButtonWithHint>
-                <Button
-                  onClick={cancel}
-                  loading={cancelling}
-                  disabled={isReadOnly}
-                >
-                  {t("Cancel")}
-                </Button>
-                <ButtonWithHint
-                  hint={t(
-                    "Read-only quality checks: reasoner consistency (HermiT), structural metrics, and design pitfalls (OoPS!, if enabled). Doesn't change the proposal.",
-                  )}
-                  onClick={validate}
-                  loading={validating}
-                  disabled={!editedTurtle}
-                >
-                  {t("Validate")}
-                </ButtonWithHint>
-                <ButtonWithHint
-                  hint={t(
-                    "An agent updates the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
-                  )}
-                  onClick={() => setGoldSetOpen(true)}
-                  disabled={
-                    isReadOnly ||
-                    !hasComputedOntology ||
-                    proposal.source_type === "UNSTRUCTURED"
-                  }
-                >
-                  {t("Validate via Gold Set")}
-                </ButtonWithHint>
-                <ButtonWithHint
-                  hint={t(
-                    "Merges this draft into the namespace's live ontology (graph, search index, storage). Runs in the background; can't be undone here.",
-                  )}
-                  variant="primary"
-                  onClick={requestAccept}
-                  loading={isAccepting || checkingAccept}
-                  disabled={isReadOnly || isAccepting || checkingAccept}
-                >
-                  {proposal.status === "accepted"
-                    ? t("Already accepted")
-                    : isAccepting
-                      ? t("Accepting…")
-                      : t("Accept proposal")}
-                </ButtonWithHint>
-              </SpaceBetween>
-            }
-          >
-            {(md.label as string) ||
-              t("Proposal {id}…", { id: proposalId?.slice(0, 8) ?? "" })}
-          </Header>
-          {dirty && !hasMixedEdits && (
-            <Alert type="info">
-              {t("Unsaved edits. Click Save changes to upload.")}
-            </Alert>
-          )}
-          {hasMixedEdits && (
-            <Alert
-              type="warning"
-              header={t("Choose which edits to save")}
-              action={
-                <SpaceBetween direction="horizontal" size="xs">
-                  <Button onClick={discardGroundingChanges}>
-                    {t("Discard grounding choices")}
+                  <Button
+                    onClick={() =>
+                      navigate(`/namespaces/${namespaceId}/ontology`)
+                    }
+                  >
+                    {t("Back")}
                   </Button>
-                  <Button onClick={discardTurtleChanges}>
-                    {t("Discard Turtle edits")}
+                  <Button iconName="refresh" onClick={refresh}>
+                    {t("Refresh")}
                   </Button>
+                  <ButtonWithHint
+                    hint={t(
+                      "Saves your edits (Turtle, R2RML, grounding choices) to the draft without accepting it.",
+                    )}
+                    onClick={saveChanges}
+                    loading={updating}
+                    disabled={!dirty || isReadOnly}
+                  >
+                    {t("Save changes")}
+                  </ButtonWithHint>
+                  <Button
+                    onClick={cancel}
+                    loading={cancelling}
+                    disabled={isReadOnly}
+                  >
+                    {t("Cancel")}
+                  </Button>
+                  <ButtonWithHint
+                    hint={t(
+                      "Read-only quality checks: reasoner consistency (HermiT), structural metrics, and design pitfalls (OoPS!, if enabled). Doesn't change the proposal.",
+                    )}
+                    onClick={validate}
+                    loading={validating}
+                    disabled={!editedTurtle}
+                  >
+                    {t("Validate")}
+                  </ButtonWithHint>
+                  <ButtonWithHint
+                    hint={t(
+                      "An agent updates the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
+                    )}
+                    onClick={() => setGoldSetOpen(true)}
+                    disabled={
+                      isReadOnly ||
+                      !hasComputedOntology ||
+                      proposal.source_type === "UNSTRUCTURED"
+                    }
+                  >
+                    {t("Validate via Gold Set")}
+                  </ButtonWithHint>
+                  <ButtonWithHint
+                    hint={t(
+                      "Merges this draft into the namespace's live ontology (graph, search index, storage). Runs in the background; can't be undone here.",
+                    )}
+                    variant="primary"
+                    onClick={requestAccept}
+                    loading={isAccepting || checkingAccept}
+                    disabled={isReadOnly || isAccepting || checkingAccept}
+                  >
+                    {proposal.status === "accepted"
+                      ? t("Already accepted")
+                      : isAccepting
+                        ? t("Accepting…")
+                        : t("Accept proposal")}
+                  </ButtonWithHint>
                 </SpaceBetween>
               }
             >
-              {t(
-                "Grounding choices rebuild the ontology, so grounding and Turtle edits must be saved separately.",
-              )}
-            </Alert>
-          )}
-          {saveError && (
-            <Alert
-              type="error"
-              header={t("Could not save changes")}
-              dismissible
-              onDismiss={() => setSaveError(null)}
-            >
-              {saveError}
-            </Alert>
-          )}
-          {acceptResult && (
-            <Alert
-              type={acceptResult.ok ? "success" : "error"}
-              header={acceptResult.ok ? t("Accepted") : t("Failed")}
-              dismissible
-              onDismiss={() => setAcceptResult(null)}
-            >
-              <CodeBlock>{acceptResult.message}</CodeBlock>
-            </Alert>
-          )}
+              {(md.label as string) ||
+                t("Proposal {id}…", { id: proposalId?.slice(0, 8) ?? "" })}
+            </Header>
+            {dirty && !hasMixedEdits && (
+              <Alert type="info">
+                {t("Unsaved edits. Click Save changes to upload.")}
+              </Alert>
+            )}
+            {hasMixedEdits && (
+              <Alert
+                type="warning"
+                header={t("Choose which edits to save")}
+                action={
+                  <SpaceBetween direction="horizontal" size="xs">
+                    <Button onClick={discardGroundingChanges}>
+                      {t("Discard grounding choices")}
+                    </Button>
+                    <Button onClick={discardTurtleChanges}>
+                      {t("Discard Turtle edits")}
+                    </Button>
+                  </SpaceBetween>
+                }
+              >
+                {t(
+                  "Grounding choices rebuild the ontology, so grounding and Turtle edits must be saved separately.",
+                )}
+              </Alert>
+            )}
+            {saveError && (
+              <Alert
+                type="error"
+                header={t("Could not save changes")}
+                dismissible
+                onDismiss={() => setSaveError(null)}
+              >
+                {saveError}
+              </Alert>
+            )}
+            {acceptResult && (
+              <Alert
+                type={acceptResult.ok ? "success" : "error"}
+                header={acceptResult.ok ? t("Accepted") : t("Failed")}
+                dismissible
+                onDismiss={() => setAcceptResult(null)}
+              >
+                <CodeBlock>{acceptResult.message}</CodeBlock>
+              </Alert>
+            )}
 
-          {/* Survives a page reload: `acceptResult` only exists while this tab
+            {/* Survives a page reload: `acceptResult` only exists while this tab
               ran the accept, so a returning user sees the stored error instead.
               Reuses the same predicate the poll loop stops on (it already covers
               accept_failed AND the legacy pending+error shape) so the two can't
               disagree about what counts as a failed accept. */}
-          {!acceptResult &&
-            isAcceptTerminalFailure(proposal) &&
-            proposal.accept_error && (
+            {!acceptResult &&
+              isAcceptTerminalFailure(proposal) &&
+              proposal.accept_error && (
+                <Alert
+                  type="error"
+                  header={t("Previous accept attempt failed")}
+                  dismissible
+                >
+                  <CodeBlock>{proposal.accept_error}</CodeBlock>
+                </Alert>
+              )}
+
+            {isAccepting && !acceptResult && (
               <Alert
-                type="error"
-                header={t("Previous accept attempt failed")}
-                dismissible
+                type="info"
+                header={
+                  proposal.status === "embeddings_sync"
+                    ? t("Syncing embeddings…")
+                    : t("Accepting proposal…")
+                }
               >
-                <CodeBlock>{proposal.accept_error}</CodeBlock>
+                <SpaceBetween direction="horizontal" size="xs">
+                  <Spinner />
+                  <Box>
+                    {proposal.status === "embeddings_sync"
+                      ? t(
+                          "Waiting for embeddings to become searchable in the vector index.",
+                        )
+                      : t(
+                          "Merging into ontology graph (Neptune + AOSS + S3 + embeddings).",
+                        )}
+                  </Box>
+                </SpaceBetween>
               </Alert>
             )}
 
-          {isAccepting && !acceptResult && (
-            <Alert
-              type="info"
-              header={
-                proposal.status === "embeddings_sync"
-                  ? t("Syncing embeddings…")
-                  : t("Accepting proposal…")
-              }
-            >
-              <SpaceBetween direction="horizontal" size="xs">
-                <Spinner />
-                <Box>
-                  {proposal.status === "embeddings_sync"
-                    ? t(
-                        "Waiting for embeddings to become searchable in the vector index.",
-                      )
-                    : t(
-                        "Merging into ontology graph (Neptune + AOSS + S3 + embeddings).",
-                      )}
-                </Box>
-              </SpaceBetween>
-            </Alert>
-          )}
-
-          {namespaceId && proposalId && (
-            <GoldSetValidation
-              namespaceId={namespaceId}
-              proposalId={proposalId}
-              dialogOpen={goldSetOpen}
-              onDialogDismiss={() => setGoldSetOpen(false)}
-              readOnly={isReadOnly}
-              onApplied={refresh}
-              onAutoModifiedOntology={setAutoModified}
-              onAutoModificationState={setAutoModificationState}
-            />
-          )}
-          {validation && (
-            <ValidationResults
-              job={validation}
-              onRepair={setRepairOffenders}
-              repairing={repairing}
-              repairDisabledReason={
-                dirty ? t("Save or discard your edits first") : undefined
-              }
-            />
-          )}
-          {repairOffenders !== null && (
-            <DatatypeRepairModal
-              visible
-              offenders={repairOffenders}
-              repairing={repairing}
-              onApply={applyDatatypeRepair}
-              onDismiss={() => setRepairOffenders(null)}
-            />
-          )}
-          {acceptDatatypeWarning !== null && (
-            <Modal
-              visible
-              onDismiss={() => setAcceptDatatypeWarning(null)}
-              header={t("Accept with unrepaired datatype issues?")}
-              footer={
-                <Box float="right">
-                  <SpaceBetween direction="horizontal" size="xs">
-                    <Button
-                      variant="link"
-                      onClick={() => setAcceptDatatypeWarning(null)}
-                      disabled={repairing || accepting}
-                    >
-                      {t("Cancel")}
-                    </Button>
-                    <Button
-                      onClick={doAccept}
-                      disabled={repairing || accepting}
-                    >
-                      {t("Accept anyway")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      onClick={repairThenAccept}
-                      loading={repairing}
-                    >
-                      {t("Repair & accept")}
-                    </Button>
-                  </SpaceBetween>
-                </Box>
-              }
-            >
-              <SpaceBetween size="s">
-                <Box>
-                  {t(
-                    acceptDatatypeWarning.length === 1
-                      ? "This proposal has {count} datatype reference that uses non-standard spelling. If you accept without repairing, it is stored as-is in your ontology and any downloads (queries still work — the served copy is auto-corrected). Repairing first keeps your saved ontology consistent everywhere."
-                      : "This proposal has {count} datatype references that use non-standard spelling. If you accept without repairing, they are stored as-is in your ontology and any downloads (queries still work — the served copy is auto-corrected). Repairing first keeps your saved ontology consistent everywhere.",
-                    { count: acceptDatatypeWarning.length },
-                  )}
-                </Box>
-                <Table
-                  variant="embedded"
-                  columnDefinitions={[
-                    {
-                      id: "change",
-                      header: t("Change"),
-                      cell: (g: DatatypeFixGroup) => (
-                        <span>
-                          <code>{localName(g.found)}</code> →{" "}
-                          <code>{localName(g.canonical)}</code>
-                        </span>
-                      ),
-                    },
-                    {
-                      id: "reason",
-                      header: t("Reason"),
-                      cell: (g: DatatypeFixGroup) =>
-                        g.reason === "non-standard capitalization"
-                          ? t("non-standard capitalization")
-                          : t("not a valid XSD datatype name"),
-                    },
-                    {
-                      id: "affected",
-                      header: t("Affected"),
-                      cell: (g: DatatypeFixGroup) =>
-                        t(
-                          g.affected === 1
-                            ? "{count} reference"
-                            : "{count} references",
-                          { count: g.affected },
-                        ),
-                    },
-                  ]}
-                  items={groupOffenders(acceptDatatypeWarning)}
-                />
-              </SpaceBetween>
-            </Modal>
-          )}
-
-          <ExpandableSection
-            variant="container"
-            defaultExpanded
-            headerText={t("Summary")}
-          >
-            <KeyValuePairs
-              columns={3}
-              items={[
-                {
-                  label: t("Proposal ID"),
-                  value: <Box variant="code">{proposal.proposal_id}</Box>,
-                },
-                {
-                  label: (
-                    <SpaceBetween
-                      direction="horizontal"
-                      size="xxs"
-                      alignItems="center"
-                    >
-                      <span>{t("Status")}</span>
-                      <InfoPopover
-                        header={t("Proposal status")}
-                        ariaLabel={t("About proposal status")}
+            {namespaceId && proposalId && (
+              <GoldSetValidation
+                namespaceId={namespaceId}
+                proposalId={proposalId}
+                dialogOpen={goldSetOpen}
+                onDialogDismiss={() => setGoldSetOpen(false)}
+                readOnly={isReadOnly}
+                onApplied={refresh}
+                onAutoModifiedOntology={setAutoModified}
+                onEvidence={setEvidenceLog}
+                onAutoModificationState={setAutoModificationState}
+              />
+            )}
+            {validation && (
+              <ValidationResults
+                job={validation}
+                onRepair={setRepairOffenders}
+                repairing={repairing}
+                repairDisabledReason={
+                  dirty ? t("Save or discard your edits first") : undefined
+                }
+              />
+            )}
+            {repairOffenders !== null && (
+              <DatatypeRepairModal
+                visible
+                offenders={repairOffenders}
+                repairing={repairing}
+                onApply={applyDatatypeRepair}
+                onDismiss={() => setRepairOffenders(null)}
+              />
+            )}
+            {acceptDatatypeWarning !== null && (
+              <Modal
+                visible
+                onDismiss={() => setAcceptDatatypeWarning(null)}
+                header={t("Accept with unrepaired datatype issues?")}
+                footer={
+                  <Box float="right">
+                    <SpaceBetween direction="horizontal" size="xs">
+                      <Button
+                        variant="link"
+                        onClick={() => setAcceptDatatypeWarning(null)}
+                        disabled={repairing || accepting}
                       >
-                        <SpaceBetween size="xs">
-                          <Box variant="p">
-                            {t("Pending: ready to review and edit.")}
-                          </Box>
-                          <Box variant="p">
-                            {t(
-                              "Accepting / Syncing embeddings: merging into the graph and search index (a few minutes).",
-                            )}
-                          </Box>
-                          <Box variant="p">
-                            {t("Accepted: now part of the live ontology.")}
-                          </Box>
-                          <Box variant="p">
-                            {t("Updated: edits saved, not yet accepted.")}
-                          </Box>
-                          <Box variant="p">
-                            {t(
-                              "Rejected / Cancelled: the draft was discarded.",
-                            )}
-                          </Box>
-                        </SpaceBetween>
-                      </InfoPopover>
+                        {t("Cancel")}
+                      </Button>
+                      <Button
+                        onClick={doAccept}
+                        disabled={repairing || accepting}
+                      >
+                        {t("Accept anyway")}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        onClick={repairThenAccept}
+                        loading={repairing}
+                      >
+                        {t("Repair & accept")}
+                      </Button>
                     </SpaceBetween>
-                  ),
-                  value: proposalStatusIndicator(proposal.status, t),
-                },
-                {
-                  label: t("Type"),
-                  value:
-                    proposal.source_type === "UNSTRUCTURED"
-                      ? t("Unstructured Induction")
-                      : t("Structured Induction"),
-                },
-                {
-                  label: t("Namespace"),
-                  value:
-                    currentNamespace?.displayName ??
-                    currentNamespace?.name ??
-                    proposal.namespace,
-                },
-                {
-                  label: t("Created"),
-                  value: proposal.created_at ?? "—",
-                },
-                {
-                  label: t("Datasource(s)"),
-                  value:
-                    proposal.source_type === "UNSTRUCTURED"
-                      ? t("Lexical Graph")
-                      : ((md.datasource_ids as string[]) ?? []).join(", ") ||
-                        "—",
-                },
-                ...(proposal.source_type !== "UNSTRUCTURED"
-                  ? [
+                  </Box>
+                }
+              >
+                <SpaceBetween size="s">
+                  <Box>
+                    {t(
+                      acceptDatatypeWarning.length === 1
+                        ? "This proposal has {count} datatype reference that uses non-standard spelling. If you accept without repairing, it is stored as-is in your ontology and any downloads (queries still work — the served copy is auto-corrected). Repairing first keeps your saved ontology consistent everywhere."
+                        : "This proposal has {count} datatype references that use non-standard spelling. If you accept without repairing, they are stored as-is in your ontology and any downloads (queries still work — the served copy is auto-corrected). Repairing first keeps your saved ontology consistent everywhere.",
+                      { count: acceptDatatypeWarning.length },
+                    )}
+                  </Box>
+                  <Table
+                    variant="embedded"
+                    columnDefinitions={[
                       {
-                        label: t("Tables / columns"),
-                        value: `${md.tables_processed ?? "?"} / ${md.columns_processed ?? "?"}`,
+                        id: "change",
+                        header: t("Change"),
+                        cell: (g: DatatypeFixGroup) => (
+                          <span>
+                            <code>{localName(g.found)}</code> →{" "}
+                            <code>{localName(g.canonical)}</code>
+                          </span>
+                        ),
                       },
                       {
-                        label: t("Build"),
-                        value:
-                          md.build === "minimal"
-                            ? t("Minimal (no AI)")
-                            : t("With AI"),
+                        id: "reason",
+                        header: t("Reason"),
+                        cell: (g: DatatypeFixGroup) =>
+                          g.reason === "non-standard capitalization"
+                            ? t("non-standard capitalization")
+                            : t("not a valid XSD datatype name"),
                       },
-                    ]
-                  : []),
-                {
-                  label:
-                    proposal.source_type === "UNSTRUCTURED" ? (
-                      t("Classes")
-                    ) : (
+                      {
+                        id: "affected",
+                        header: t("Affected"),
+                        cell: (g: DatatypeFixGroup) =>
+                          t(
+                            g.affected === 1
+                              ? "{count} reference"
+                              : "{count} references",
+                            { count: g.affected },
+                          ),
+                      },
+                    ]}
+                    items={groupOffenders(acceptDatatypeWarning)}
+                  />
+                </SpaceBetween>
+              </Modal>
+            )}
+
+            <ExpandableSection
+              variant="container"
+              defaultExpanded
+              headerText={t("Summary")}
+            >
+              <KeyValuePairs
+                columns={3}
+                items={[
+                  {
+                    label: t("Proposal ID"),
+                    value: <Box variant="code">{proposal.proposal_id}</Box>,
+                  },
+                  {
+                    label: (
                       <SpaceBetween
                         direction="horizontal"
                         size="xxs"
                         alignItems="center"
                       >
-                        <span>{t("Novel classes")}</span>
+                        <span>{t("Status")}</span>
                         <InfoPopover
-                          header={t("Novel vs grounded")}
-                          ariaLabel={t("About novel classes")}
+                          header={t("Proposal status")}
+                          ariaLabel={t("About proposal status")}
                         >
                           <SpaceBetween size="xs">
                             <Box variant="p">
-                              {t(
-                                "New concepts created because they didn't match any grounding target.",
-                              )}
+                              {t("Pending: ready to review and edit.")}
                             </Box>
                             <Box variant="p">
                               {t(
-                                "Classes that did match are reused (grounded) and not counted here. The graph colors grounded and novel classes differently.",
+                                "Accepting / Syncing embeddings: merging into the graph and search index (a few minutes).",
+                              )}
+                            </Box>
+                            <Box variant="p">
+                              {t("Accepted: now part of the live ontology.")}
+                            </Box>
+                            <Box variant="p">
+                              {t("Updated: edits saved, not yet accepted.")}
+                            </Box>
+                            <Box variant="p">
+                              {t(
+                                "Rejected / Cancelled: the draft was discarded.",
                               )}
                             </Box>
                           </SpaceBetween>
                         </InfoPopover>
                       </SpaceBetween>
                     ),
-                  value: String(
-                    md.novel_classes_created ?? md.class_count ?? 0,
-                  ),
-                },
-              ]}
-            />
-          </ExpandableSection>
+                    value: proposalStatusIndicator(proposal.status, t),
+                  },
+                  {
+                    label: t("Type"),
+                    value:
+                      proposal.source_type === "UNSTRUCTURED"
+                        ? t("Unstructured Induction")
+                        : t("Structured Induction"),
+                  },
+                  {
+                    label: t("Namespace"),
+                    value:
+                      currentNamespace?.displayName ??
+                      currentNamespace?.name ??
+                      proposal.namespace,
+                  },
+                  {
+                    label: t("Created"),
+                    value: proposal.created_at ?? "—",
+                  },
+                  {
+                    label: t("Datasource(s)"),
+                    value:
+                      proposal.source_type === "UNSTRUCTURED"
+                        ? t("Lexical Graph")
+                        : ((md.datasource_ids as string[]) ?? []).join(", ") ||
+                          "—",
+                  },
+                  ...(proposal.source_type !== "UNSTRUCTURED"
+                    ? [
+                        {
+                          label: t("Tables / columns"),
+                          value: `${md.tables_processed ?? "?"} / ${md.columns_processed ?? "?"}`,
+                        },
+                        {
+                          label: t("Build"),
+                          value:
+                            md.build === "minimal"
+                              ? t("Minimal (no AI)")
+                              : t("With AI"),
+                        },
+                      ]
+                    : []),
+                  {
+                    label:
+                      proposal.source_type === "UNSTRUCTURED" ? (
+                        t("Classes")
+                      ) : (
+                        <SpaceBetween
+                          direction="horizontal"
+                          size="xxs"
+                          alignItems="center"
+                        >
+                          <span>{t("Novel classes")}</span>
+                          <InfoPopover
+                            header={t("Novel vs grounded")}
+                            ariaLabel={t("About novel classes")}
+                          >
+                            <SpaceBetween size="xs">
+                              <Box variant="p">
+                                {t(
+                                  "New concepts created because they didn't match any grounding target.",
+                                )}
+                              </Box>
+                              <Box variant="p">
+                                {t(
+                                  "Classes that did match are reused (grounded) and not counted here. The graph colors grounded and novel classes differently.",
+                                )}
+                              </Box>
+                            </SpaceBetween>
+                          </InfoPopover>
+                        </SpaceBetween>
+                      ),
+                    value: String(
+                      md.novel_classes_created ?? md.class_count ?? 0,
+                    ),
+                  },
+                ]}
+              />
+            </ExpandableSection>
 
-          {(loading || parsing) && (
-            <Container>
-              <Box
-                padding="xxl"
-                textAlign="center"
-                color="text-status-inactive"
+            {(loading || parsing) && (
+              <Container>
+                <Box
+                  padding="xxl"
+                  textAlign="center"
+                  color="text-status-inactive"
+                >
+                  <SpaceBetween size="s">
+                    <Spinner size="big" />
+                    <span>
+                      {loading
+                        ? t("Loading ontology from storage…")
+                        : t("Rendering ontology…")}
+                    </span>
+                  </SpaceBetween>
+                </Box>
+              </Container>
+            )}
+
+            {parseError && (
+              <Alert
+                type="warning"
+                dismissible
+                onDismiss={() => setParseError(null)}
+                header={t("Ontology Turtle isn't valid")}
               >
-                <SpaceBetween size="s">
-                  <Spinner size="big" />
-                  <span>
-                    {loading
-                      ? t("Loading ontology from storage…")
-                      : t("Rendering ontology…")}
-                  </span>
-                </SpaceBetween>
-              </Box>
-            </Container>
-          )}
-
-          {parseError && (
-            <Alert
-              type="warning"
-              dismissible
-              onDismiss={() => setParseError(null)}
-              header={t("Ontology Turtle isn't valid")}
-            >
-              {t(
-                "{error} The class list and graph won't update until the Turtle parses cleanly.",
-                { error: parseError },
-              )}
-            </Alert>
-          )}
-          {(flowNodes.length > 0 || hasAutoModified) && (
-            <ExpandableSection
-              variant="container"
-              defaultExpanded
-              headerText={t("Ontology")}
-              headerActions={
-                showGraphToggle ? (
-                  <SegmentedControl
-                    selectedId={showAutoModified ? "autoModified" : "original"}
-                    onChange={({ detail }) =>
-                      setGraphView(
-                        detail.selectedId === "autoModified"
-                          ? "autoModified"
-                          : "original",
+                {t(
+                  "{error} The class list and graph won't update until the Turtle parses cleanly.",
+                  { error: parseError },
+                )}
+              </Alert>
+            )}
+            {(flowNodes.length > 0 || hasAutoModified) && (
+              <ExpandableSection
+                variant="container"
+                defaultExpanded
+                headerText={t("Ontology")}
+                headerActions={
+                  showGraphToggle ? (
+                    <SegmentedControl
+                      selectedId={
+                        showAutoModified ? "autoModified" : "original"
+                      }
+                      onChange={({ detail }) =>
+                        setGraphView(
+                          detail.selectedId === "autoModified"
+                            ? "autoModified"
+                            : "original",
+                        )
+                      }
+                      label={t("Ontology")}
+                      options={[
+                        { id: "original", text: t("Original") },
+                        { id: "autoModified", text: t("Auto-modified") },
+                      ]}
+                    />
+                  ) : undefined
+                }
+                headerDescription={
+                  showAutoModified
+                    ? t(
+                        "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
                       )
-                    }
-                    label={t("Ontology")}
-                    options={[
-                      { id: "original", text: t("Original") },
-                      { id: "autoModified", text: t("Auto-modified") },
-                    ]}
-                  />
-                ) : undefined
-              }
-              headerDescription={
-                showAutoModified
-                  ? t(
-                      "The ontology as Validate via Gold Set changed it. Apply it to make it the proposal.",
-                    )
-                  : originalClassCount > MAX_GRAPH_CLASSES
-                    ? undefined
-                    : t(
-                        "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.",
-                      )
-              }
-            >
-              {showAutoModified ? (
-                autoModifiedError ? (
-                  <Alert type="error">
-                    {t("Couldn't load the auto-modified ontology: {error}", {
-                      error: autoModifiedError,
-                    })}
-                  </Alert>
-                ) : autoModifiedClassCount > MAX_GRAPH_CLASSES ? (
+                    : originalClassCount > MAX_GRAPH_CLASSES
+                      ? undefined
+                      : t(
+                          "Each cluster is a group of related classes; dashed purple arrows show subclass relationships. Click a class to inspect it, zoom in to read relationship names.",
+                        )
+                }
+              >
+                {showAutoModified ? (
+                  autoModifiedError ? (
+                    <Alert type="error">
+                      {t("Couldn't load the auto-modified ontology: {error}", {
+                        error: autoModifiedError,
+                      })}
+                    </Alert>
+                  ) : autoModifiedClassCount > MAX_GRAPH_CLASSES ? (
+                    <Alert type="info">
+                      {t(
+                        "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
+                        {
+                          count: autoModifiedClassCount,
+                          maximum: MAX_GRAPH_CLASSES,
+                        },
+                      )}
+                    </Alert>
+                  ) : (
+                    <div
+                      style={{ height: 560, position: "relative" }}
+                      data-testid="auto-modified-graph"
+                    >
+                      <OntologyGraphFlow
+                        nodes={autoModifiedGraph?.nodes ?? []}
+                        edges={autoModifiedGraph?.edges ?? []}
+                        layout="force"
+                      />
+                    </div>
+                  )
+                ) : originalClassCount > MAX_GRAPH_CLASSES ? (
                   <Alert type="info">
                     {t(
                       "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
                       {
-                        count: autoModifiedClassCount,
+                        count: originalClassCount,
                         maximum: MAX_GRAPH_CLASSES,
                       },
                     )}
@@ -1782,456 +1811,442 @@ export function ProposalDetailPage() {
                 ) : (
                   <div
                     style={{ height: 560, position: "relative" }}
-                    data-testid="auto-modified-graph"
+                    data-testid="original-graph"
                   >
                     <OntologyGraphFlow
-                      nodes={autoModifiedGraph?.nodes ?? []}
-                      edges={autoModifiedGraph?.edges ?? []}
+                      nodes={originalNodes}
+                      edges={originalEdges}
                       layout="force"
+                      onNodeSelect={(d) => setSelectedClass(d?.id ?? null)}
                     />
                   </div>
-                )
-              ) : originalClassCount > MAX_GRAPH_CLASSES ? (
-                <Alert type="info">
-                  {t(
-                    "This proposal has {count} classes — too large to render as a graph (hidden above {maximum} for performance). Use the table and Turtle editor below to review and edit.",
-                    {
-                      count: originalClassCount,
-                      maximum: MAX_GRAPH_CLASSES,
-                    },
-                  )}
-                </Alert>
-              ) : (
-                <div
-                  style={{ height: 560, position: "relative" }}
-                  data-testid="original-graph"
-                >
-                  <OntologyGraphFlow
-                    nodes={originalNodes}
-                    edges={originalEdges}
-                    layout="force"
-                    onNodeSelect={(d) => setSelectedClass(d?.id ?? null)}
-                  />
-                </div>
-              )}
-            </ExpandableSection>
-          )}
+                )}
+              </ExpandableSection>
+            )}
 
-          {updating && groundingMatches.length > 0 && (
-            <Box variant="small" color="text-status-info">
-              {t("Rebuilding ontology with updated grounding...")}
-            </Box>
-          )}
+            {updating && groundingMatches.length > 0 && (
+              <Box variant="small" color="text-status-info">
+                {t("Rebuilding ontology with updated grounding...")}
+              </Box>
+            )}
 
-          {turtleParse && showAutoClasses && autoParse && autoFiles && (
-            <ProposalEntitiesPanel
-              key="auto-modified"
-              entities={autoParse.entities}
-              prelude={autoParse.prelude}
-              fullTurtle={autoFiles.turtle}
-              r2rmlTurtle={autoFiles.r2rml ?? editedR2rml}
-              isReadOnly
-              autoModification="preview"
-              headerExtra={
-                <ProposalVersionSwitch
-                  value={classesVersion}
-                  onChange={setClassesVersion}
-                />
-              }
-              onEditEntity={() => {}}
-            />
-          )}
-
-          {turtleParse && !showAutoClasses && (
-            <ProposalEntitiesPanel
-              entities={turtleParse.entities}
-              prelude={turtleParse.prelude}
-              fullTurtle={editedTurtle}
-              r2rmlTurtle={editedR2rml}
-              isReadOnly={isReadOnly}
-              autoModification={autoModificationState ?? undefined}
-              headerExtra={
-                autoParse ? (
+            {turtleParse && showAutoClasses && autoParse && autoFiles && (
+              <ProposalEntitiesPanel
+                key="auto-modified"
+                entities={autoParse.entities}
+                prelude={autoParse.prelude}
+                fullTurtle={autoFiles.turtle}
+                r2rmlTurtle={autoFiles.r2rml ?? editedR2rml}
+                isReadOnly
+                autoModification="preview"
+                headerExtra={
                   <ProposalVersionSwitch
                     value={classesVersion}
                     onChange={setClassesVersion}
                   />
-                ) : undefined
-              }
-              onEditEntity={handleEditEntity}
-              groundingMatches={groundingMatches}
-              pendingGroundingOverrides={pendingGroundingOverrides}
-              onSelectGroundingCandidate={stageGroundingCandidate}
-              onMarkGroundingNovel={stageGroundingNovel}
-              onUpdateEntityTurtle={(entity, updatedBody) => {
-                if (!editedTurtle) return;
-                const updated = editedTurtle.replace(entity.body, updatedBody);
-                setEditedTurtle(updated);
-                setDirty(true);
-              }}
-              onUpdateTurtle={(updatedTurtle) => {
-                setEditedTurtle(updatedTurtle);
-                setDirty(true);
-              }}
-            />
-          )}
+                }
+                onEditEntity={() => {}}
+              />
+            )}
 
-          {editedR2rml && (
-            <ExpandableSection
-              variant="container"
-              headerText={t("R2RML Mapping")}
-              headerInfo={
-                <InfoPopover
-                  header={t("R2RML mapping")}
-                  ariaLabel={t("About R2RML mapping")}
-                >
-                  <Box variant="p">
-                    {t(
-                      "Maps each class and property back to its SQL table and columns, so questions about this ontology can be answered by querying the source database.",
+            {turtleParse && !showAutoClasses && (
+              <ProposalEntitiesPanel
+                entities={turtleParse.entities}
+                prelude={turtleParse.prelude}
+                fullTurtle={editedTurtle}
+                r2rmlTurtle={editedR2rml}
+                isReadOnly={isReadOnly}
+                autoModification={autoModificationState ?? undefined}
+                headerExtra={
+                  autoParse ? (
+                    <ProposalVersionSwitch
+                      value={classesVersion}
+                      onChange={setClassesVersion}
+                    />
+                  ) : undefined
+                }
+                onEditEntity={handleEditEntity}
+                groundingMatches={groundingMatches}
+                pendingGroundingOverrides={pendingGroundingOverrides}
+                onSelectGroundingCandidate={stageGroundingCandidate}
+                onMarkGroundingNovel={stageGroundingNovel}
+                onUpdateEntityTurtle={(entity, updatedBody) => {
+                  if (!editedTurtle) return;
+                  const updated = editedTurtle.replace(
+                    entity.body,
+                    updatedBody,
+                  );
+                  setEditedTurtle(updated);
+                  setDirty(true);
+                }}
+                onUpdateTurtle={(updatedTurtle) => {
+                  setEditedTurtle(updatedTurtle);
+                  setDirty(true);
+                }}
+              />
+            )}
+
+            {editedR2rml && (
+              <ExpandableSection
+                variant="container"
+                headerText={t("R2RML Mapping")}
+                headerInfo={
+                  <InfoPopover
+                    header={t("R2RML mapping")}
+                    ariaLabel={t("About R2RML mapping")}
+                  >
+                    <Box variant="p">
+                      {t(
+                        "Maps each class and property back to its SQL table and columns, so questions about this ontology can be answered by querying the source database.",
+                      )}
+                    </Box>
+                  </InfoPopover>
+                }
+                defaultExpanded={false}
+                headerActions={
+                  <SpaceBetween
+                    direction="horizontal"
+                    size="xs"
+                    alignItems="center"
+                  >
+                    {autoFiles?.r2rml && (
+                      <ProposalVersionSwitch
+                        value={r2rmlVersion}
+                        onChange={setR2rmlVersion}
+                      />
                     )}
-                  </Box>
-                </InfoPopover>
-              }
-              defaultExpanded={false}
-              headerActions={
-                <SpaceBetween
-                  direction="horizontal"
-                  size="xs"
-                  alignItems="center"
-                >
-                  {autoFiles?.r2rml && (
-                    <ProposalVersionSwitch
-                      value={r2rmlVersion}
-                      onChange={setR2rmlVersion}
-                    />
-                  )}
-                  {!isReadOnly && !showAutoR2rml && (
-                    <Button
-                      variant="inline-link"
-                      onClick={() => setR2rmlEditMode((m) => !m)}
-                    >
-                      {r2rmlEditMode ? t("View") : t("Edit")}
-                    </Button>
-                  )}
-                </SpaceBetween>
-              }
-            >
-              {showAutoR2rml ? (
-                <TurtleHighlight>{autoFiles?.r2rml ?? ""}</TurtleHighlight>
-              ) : r2rmlEditMode ? (
-                <Textarea
-                  value={editedR2rml}
-                  onChange={({ detail }) => {
-                    setEditedR2rml(detail.value);
-                    setDirty(true);
-                  }}
-                  rows={20}
-                  disabled={isReadOnly}
-                  ariaLabel={t("R2RML Turtle")}
-                />
-              ) : (
-                <TurtleHighlight>{editedR2rml}</TurtleHighlight>
-              )}
-            </ExpandableSection>
-          )}
+                    {!isReadOnly && !showAutoR2rml && (
+                      <Button
+                        variant="inline-link"
+                        onClick={() => setR2rmlEditMode((m) => !m)}
+                      >
+                        {r2rmlEditMode ? t("View") : t("Edit")}
+                      </Button>
+                    )}
+                  </SpaceBetween>
+                }
+              >
+                {showAutoR2rml ? (
+                  <TurtleHighlight>{autoFiles?.r2rml ?? ""}</TurtleHighlight>
+                ) : r2rmlEditMode ? (
+                  <Textarea
+                    value={editedR2rml}
+                    onChange={({ detail }) => {
+                      setEditedR2rml(detail.value);
+                      setDirty(true);
+                    }}
+                    rows={20}
+                    disabled={isReadOnly}
+                    ariaLabel={t("R2RML Turtle")}
+                  />
+                ) : (
+                  <TurtleHighlight>{editedR2rml}</TurtleHighlight>
+                )}
+              </ExpandableSection>
+            )}
 
-          {editedTurtle && (
-            <ExpandableSection
-              variant="container"
-              headerText={t("Ontology Source (Turtle)")}
-              defaultExpanded={false}
-              headerActions={
-                <SpaceBetween
-                  direction="horizontal"
-                  size="xs"
-                  alignItems="center"
-                >
-                  {autoFiles && (
-                    <ProposalVersionSwitch
-                      value={turtleVersion}
-                      onChange={setTurtleVersion}
+            {editedTurtle && (
+              <ExpandableSection
+                variant="container"
+                headerText={t("Ontology Source (Turtle)")}
+                defaultExpanded={false}
+                headerActions={
+                  <SpaceBetween
+                    direction="horizontal"
+                    size="xs"
+                    alignItems="center"
+                  >
+                    {autoFiles && (
+                      <ProposalVersionSwitch
+                        value={turtleVersion}
+                        onChange={setTurtleVersion}
+                      />
+                    )}
+                    {!isReadOnly && !showAutoTurtle && (
+                      <Button
+                        variant="inline-link"
+                        onClick={() => {
+                          if (turtleEditMode) {
+                            setTurtleEditMode(false);
+                            setTurtleDraft(null);
+                          } else {
+                            setTurtleDraft(editedTurtle);
+                            setTurtleEditMode(true);
+                          }
+                        }}
+                      >
+                        {turtleEditMode ? t("View") : t("Edit")}
+                      </Button>
+                    )}
+                  </SpaceBetween>
+                }
+              >
+                {showAutoTurtle ? (
+                  <CitedTurtle>{autoFiles?.turtle ?? ""}</CitedTurtle>
+                ) : turtleEditMode ? (
+                  <SpaceBetween size="s">
+                    <Textarea
+                      value={turtleDraft ?? ""}
+                      onChange={({ detail }) => setTurtleDraft(detail.value)}
+                      rows={25}
+                      disabled={isReadOnly}
+                      ariaLabel={t("Ontology Turtle")}
                     />
-                  )}
-                  {!isReadOnly && !showAutoTurtle && (
-                    <Button
-                      variant="inline-link"
-                      onClick={() => {
-                        if (turtleEditMode) {
+                    <SpaceBetween direction="horizontal" size="xs">
+                      <Button
+                        onClick={() => {
                           setTurtleEditMode(false);
                           setTurtleDraft(null);
-                        } else {
-                          setTurtleDraft(editedTurtle);
-                          setTurtleEditMode(true);
-                        }
-                      }}
-                    >
-                      {turtleEditMode ? t("View") : t("Edit")}
-                    </Button>
-                  )}
-                </SpaceBetween>
+                        }}
+                      >
+                        {t("Cancel")}
+                      </Button>
+                      <Button
+                        variant="primary"
+                        disabled={isReadOnly || turtleDraft === editedTurtle}
+                        onClick={() => {
+                          if (turtleDraft != null) {
+                            setEditedTurtle(turtleDraft);
+                            setDirty(true);
+                          }
+                          setTurtleEditMode(false);
+                          setTurtleDraft(null);
+                        }}
+                      >
+                        {t("Apply")}
+                      </Button>
+                    </SpaceBetween>
+                  </SpaceBetween>
+                ) : (
+                  <CitedTurtle>{editedTurtle}</CitedTurtle>
+                )}
+              </ExpandableSection>
+            )}
+
+            {hasComputedOntology && (
+              <ConstraintPanel
+                isReadOnly={isReadOnly}
+                config={md?.constraint_config as never}
+                onConfigChange={(updated) => {
+                  if (!proposal) return;
+                  setProposal({
+                    ...proposal,
+                    metadata: { ...md, constraint_config: updated as never },
+                  });
+                }}
+                onInfer={async () => {
+                  if (!proposalId || !namespaceId) return;
+                  setInferring(true);
+                  try {
+                    // POST returns 202 + a job; the Bedrock inference runs in the
+                    // background. Poll the job until terminal (mirrors onValidate:
+                    // 2s interval, 30s cap) then apply the inferred constraints.
+                    const initial = await inferConstraints(
+                      apiClient,
+                      namespaceId,
+                      proposalId,
+                    );
+                    let job = initial;
+                    const start = Date.now();
+                    while (
+                      job.status !== "completed" &&
+                      job.status !== "failed" &&
+                      Date.now() - start < 30_000
+                    ) {
+                      await new Promise((r) => setTimeout(r, 2000));
+                      job = await getInferConstraintsJob(
+                        apiClient,
+                        namespaceId,
+                        proposalId,
+                        initial.job_id,
+                      );
+                    }
+                    if (job.status === "failed") {
+                      throw new Error(
+                        job.error || t("Constraint inference failed"),
+                      );
+                    }
+                    if (job.status !== "completed") {
+                      throw new Error(
+                        t("Constraint inference timed out. Try again."),
+                      );
+                    }
+                    const inferred = extractInferredClasses(
+                      job.result?.inferred_constraints,
+                    );
+                    const existing = (md?.constraint_config as {
+                      classes?: Array<{ class_uri?: string }>;
+                    }) || { classes: [] };
+                    const existingClasses = existing.classes ?? [];
+                    const seen = new Set(
+                      existingClasses.map((c) => c.class_uri),
+                    );
+                    // Skip inferred classes we already have so re-running Infer
+                    // doesn't append duplicate class entries.
+                    const newClasses = inferred.filter(
+                      (c) => !seen.has(c.class_uri),
+                    );
+                    setProposal({
+                      ...proposal!,
+                      metadata: {
+                        ...md,
+                        constraint_config: {
+                          classes: [
+                            ...(existingClasses as never[]),
+                            ...(newClasses as never[]),
+                          ],
+                        },
+                      },
+                    });
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setInferring(false);
+                  }
+                }}
+                onValidate={async (config, custom) => {
+                  if (!proposalId || !namespaceId) return;
+                  setValidating(true);
+                  try {
+                    const compiled = await compileConstraints(
+                      apiClient,
+                      namespaceId,
+                      proposalId,
+                      config,
+                      custom || undefined,
+                    );
+                    setCompiledShacl(compiled.shapes_turtle);
+                    const initial = await validateProposal(
+                      apiClient,
+                      namespaceId,
+                      proposalId,
+                      {
+                        tiers: ["tier1_blocking"],
+                        shacl_shapes_turtle: compiled.shapes_turtle,
+                      },
+                    );
+                    setShaclValidation(initial);
+                    const start = Date.now();
+                    const jobId = initial.job_id;
+                    while (Date.now() - start < 30_000) {
+                      await new Promise((r) => setTimeout(r, 2000));
+                      const job = await getProposalValidationJob(
+                        apiClient,
+                        namespaceId,
+                        proposalId,
+                        jobId,
+                      );
+                      setShaclValidation(job);
+                      if (job.status === "completed" || job.status === "failed")
+                        break;
+                    }
+                  } catch (e) {
+                    setError((e as Error).message);
+                  } finally {
+                    setValidating(false);
+                  }
+                }}
+                inferring={inferring}
+                validating={validating}
+                validationResult={
+                  shaclValidation?.status === "completed"
+                    ? {
+                        status: "completed",
+                        passed: shaclValidation.report?.passed,
+                        findings: shaclValidation.report?.findings,
+                      }
+                    : null
+                }
+                onDismissValidation={() => setShaclValidation(null)}
+                customTurtle={shaclShapes}
+                onCustomTurtleChange={setShaclShapes}
+                compiledShapes={compiledShacl}
+                proposalName={
+                  typeof md.label === "string" && md.label
+                    ? md.label
+                    : undefined
+                }
+              />
+            )}
+          </SpaceBetween>
+        </div>
+
+        {editingEntity && (
+          <div
+            style={{
+              width: 420,
+              flexShrink: 0,
+              overflowY: "auto",
+              borderLeft:
+                "1px solid var(--color-border-divider-default, #e9ebed)",
+              paddingLeft: 16,
+            }}
+          >
+            <Container
+              header={
+                <Header variant="h3">
+                  {t("Edit: {name}", { name: editingEntity.entity.subject })}
+                </Header>
               }
             >
-              {showAutoTurtle ? (
-                <TurtleHighlight>{autoFiles?.turtle ?? ""}</TurtleHighlight>
-              ) : turtleEditMode ? (
-                <SpaceBetween size="s">
-                  <Textarea
-                    value={turtleDraft ?? ""}
-                    onChange={({ detail }) => setTurtleDraft(detail.value)}
-                    rows={25}
-                    disabled={isReadOnly}
-                    ariaLabel={t("Ontology Turtle")}
-                  />
-                  <SpaceBetween direction="horizontal" size="xs">
-                    <Button
-                      onClick={() => {
-                        setTurtleEditMode(false);
-                        setTurtleDraft(null);
-                      }}
-                    >
-                      {t("Cancel")}
-                    </Button>
-                    <Button
-                      variant="primary"
-                      disabled={isReadOnly || turtleDraft === editedTurtle}
-                      onClick={() => {
-                        if (turtleDraft != null) {
-                          setEditedTurtle(turtleDraft);
-                          setDirty(true);
-                        }
-                        setTurtleEditMode(false);
-                        setTurtleDraft(null);
-                      }}
-                    >
-                      {t("Apply")}
-                    </Button>
-                  </SpaceBetween>
+              <SpaceBetween size="m">
+                {editError && (
+                  <Alert
+                    type="error"
+                    dismissible
+                    onDismiss={() => setEditError(null)}
+                  >
+                    {editError}
+                  </Alert>
+                )}
+                <Box variant="small" color="text-status-inactive">
+                  {editingEntity.entity.kind}
+                </Box>
+                <Textarea
+                  value={editValue}
+                  onChange={({ detail }) => setEditValue(detail.value)}
+                  rows={20}
+                  ariaLabel={t("Edit Turtle for {name}", {
+                    name: editingEntity.entity.subject,
+                  })}
+                />
+                <SpaceBetween direction="horizontal" size="xs">
+                  <Button onClick={() => setEditingEntity(null)}>
+                    {t("Cancel")}
+                  </Button>
+                  <Button variant="primary" onClick={applyEdit}>
+                    {t("Apply")}
+                  </Button>
                 </SpaceBetween>
-              ) : (
-                <TurtleHighlight>{editedTurtle}</TurtleHighlight>
-              )}
-            </ExpandableSection>
-          )}
-
-          {hasComputedOntology && (
-            <ConstraintPanel
-              isReadOnly={isReadOnly}
-              config={md?.constraint_config as never}
-              onConfigChange={(updated) => {
-                if (!proposal) return;
-                setProposal({
-                  ...proposal,
-                  metadata: { ...md, constraint_config: updated as never },
-                });
-              }}
-              onInfer={async () => {
-                if (!proposalId || !namespaceId) return;
-                setInferring(true);
-                try {
-                  // POST returns 202 + a job; the Bedrock inference runs in the
-                  // background. Poll the job until terminal (mirrors onValidate:
-                  // 2s interval, 30s cap) then apply the inferred constraints.
-                  const initial = await inferConstraints(
-                    apiClient,
-                    namespaceId,
-                    proposalId,
-                  );
-                  let job = initial;
-                  const start = Date.now();
-                  while (
-                    job.status !== "completed" &&
-                    job.status !== "failed" &&
-                    Date.now() - start < 30_000
-                  ) {
-                    await new Promise((r) => setTimeout(r, 2000));
-                    job = await getInferConstraintsJob(
-                      apiClient,
-                      namespaceId,
-                      proposalId,
-                      initial.job_id,
-                    );
-                  }
-                  if (job.status === "failed") {
-                    throw new Error(
-                      job.error || t("Constraint inference failed"),
-                    );
-                  }
-                  if (job.status !== "completed") {
-                    throw new Error(
-                      t("Constraint inference timed out. Try again."),
-                    );
-                  }
-                  const inferred = extractInferredClasses(
-                    job.result?.inferred_constraints,
-                  );
-                  const existing = (md?.constraint_config as {
-                    classes?: Array<{ class_uri?: string }>;
-                  }) || { classes: [] };
-                  const existingClasses = existing.classes ?? [];
-                  const seen = new Set(existingClasses.map((c) => c.class_uri));
-                  // Skip inferred classes we already have so re-running Infer
-                  // doesn't append duplicate class entries.
-                  const newClasses = inferred.filter(
-                    (c) => !seen.has(c.class_uri),
-                  );
-                  setProposal({
-                    ...proposal!,
-                    metadata: {
-                      ...md,
-                      constraint_config: {
-                        classes: [
-                          ...(existingClasses as never[]),
-                          ...(newClasses as never[]),
-                        ],
-                      },
-                    },
-                  });
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setInferring(false);
-                }
-              }}
-              onValidate={async (config, custom) => {
-                if (!proposalId || !namespaceId) return;
-                setValidating(true);
-                try {
-                  const compiled = await compileConstraints(
-                    apiClient,
-                    namespaceId,
-                    proposalId,
-                    config,
-                    custom || undefined,
-                  );
-                  setCompiledShacl(compiled.shapes_turtle);
-                  const initial = await validateProposal(
-                    apiClient,
-                    namespaceId,
-                    proposalId,
-                    {
-                      tiers: ["tier1_blocking"],
-                      shacl_shapes_turtle: compiled.shapes_turtle,
-                    },
-                  );
-                  setShaclValidation(initial);
-                  const start = Date.now();
-                  const jobId = initial.job_id;
-                  while (Date.now() - start < 30_000) {
-                    await new Promise((r) => setTimeout(r, 2000));
-                    const job = await getProposalValidationJob(
-                      apiClient,
-                      namespaceId,
-                      proposalId,
-                      jobId,
-                    );
-                    setShaclValidation(job);
-                    if (job.status === "completed" || job.status === "failed")
-                      break;
-                  }
-                } catch (e) {
-                  setError((e as Error).message);
-                } finally {
-                  setValidating(false);
-                }
-              }}
-              inferring={inferring}
-              validating={validating}
-              validationResult={
-                shaclValidation?.status === "completed"
-                  ? {
-                      status: "completed",
-                      passed: shaclValidation.report?.passed,
-                      findings: shaclValidation.report?.findings,
-                    }
-                  : null
-              }
-              onDismissValidation={() => setShaclValidation(null)}
-              customTurtle={shaclShapes}
-              onCustomTurtleChange={setShaclShapes}
-              compiledShapes={compiledShacl}
-              proposalName={
-                typeof md.label === "string" && md.label ? md.label : undefined
-              }
-            />
-          )}
-        </SpaceBetween>
-      </div>
-
-      {editingEntity && (
-        <div
-          style={{
-            width: 420,
-            flexShrink: 0,
-            overflowY: "auto",
-            borderLeft:
-              "1px solid var(--color-border-divider-default, #e9ebed)",
-            paddingLeft: 16,
-          }}
-        >
-          <Container
-            header={
-              <Header variant="h3">
-                {t("Edit: {name}", { name: editingEntity.entity.subject })}
-              </Header>
-            }
-          >
-            <SpaceBetween size="m">
-              {editError && (
-                <Alert
-                  type="error"
-                  dismissible
-                  onDismiss={() => setEditError(null)}
-                >
-                  {editError}
-                </Alert>
-              )}
-              <Box variant="small" color="text-status-inactive">
-                {editingEntity.entity.kind}
-              </Box>
-              <Textarea
-                value={editValue}
-                onChange={({ detail }) => setEditValue(detail.value)}
-                rows={20}
-                ariaLabel={t("Edit Turtle for {name}", {
-                  name: editingEntity.entity.subject,
-                })}
-              />
-              <SpaceBetween direction="horizontal" size="xs">
-                <Button onClick={() => setEditingEntity(null)}>
-                  {t("Cancel")}
-                </Button>
-                <Button variant="primary" onClick={applyEdit}>
-                  {t("Apply")}
-                </Button>
               </SpaceBetween>
-            </SpaceBetween>
-          </Container>
-        </div>
-      )}
+            </Container>
+          </div>
+        )}
 
-      {!editingEntity && selectedClass && editedTurtle && (
-        <div
-          style={{
-            width: 420,
-            flexShrink: 0,
-            overflowY: "auto",
-            borderLeft:
-              "1px solid var(--color-border-divider-default, #e9ebed)",
-            paddingLeft: 16,
-          }}
-        >
-          <ClassDetailCard
-            iri={selectedClass}
-            turtle={editedTurtle}
-            onSelectClass={setSelectedClass}
-            onTurtleEdit={(t) => {
-              setEditedTurtle(t);
-              setDirty(true);
+        {!editingEntity && selectedClass && editedTurtle && (
+          <div
+            style={{
+              width: 420,
+              flexShrink: 0,
+              overflowY: "auto",
+              borderLeft:
+                "1px solid var(--color-border-divider-default, #e9ebed)",
+              paddingLeft: 16,
             }}
-            onClose={() => setSelectedClass(null)}
-          />
-        </div>
-      )}
-    </div>
+          >
+            <ClassDetailCard
+              iri={selectedClass}
+              turtle={editedTurtle}
+              onSelectClass={setSelectedClass}
+              onTurtleEdit={(t) => {
+                setEditedTurtle(t);
+                setDirty(true);
+              }}
+              onClose={() => setSelectedClass(null)}
+            />
+          </div>
+        )}
+      </div>
+    </CitationProvider>
   );
 }

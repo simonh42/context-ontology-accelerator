@@ -461,6 +461,11 @@ structure GoldSetDownloads {
 
     /// The R2RML Turtle the job started from. Absent for jobs run before it was kept.
     r2rmlBeforeUrl: PresignedUrl
+
+    /// The SQL queries and data profiles the agent ran (JSON lines), which the
+    /// ontology's evidence citations (sql:S9, profile:table.column) point to.
+    /// Absent for jobs run before it was kept.
+    evidenceUrl: PresignedUrl
 }
 
 /// A scratch-namespace confirmation of a gold set job.

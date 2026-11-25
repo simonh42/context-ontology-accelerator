@@ -9,6 +9,7 @@ import Modal from "@cloudscape-design/components/modal";
 import SpaceBetween from "@cloudscape-design/components/space-between";
 import type { GoldSetHypothesis } from "../../../services/ontology-engine";
 import { useAppI18n } from "../../../i18n/LocaleProvider";
+import { CitedText } from "./citations";
 
 /** How much of a note the table shows before "[see more]". */
 export const NOTE_PREVIEW_CHARS = 160;
@@ -110,7 +111,11 @@ export function HypothesisDetailModal({
           <Box variant="h4">{t("The note")}</Box>
           <Box variant="p">
             <span style={{ whiteSpace: "pre-wrap" }}>
-              {h.note || t("The agent wrote no note for this hypothesis.")}
+              {h.note ? (
+                <CitedText text={h.note} />
+              ) : (
+                t("The agent wrote no note for this hypothesis.")
+              )}
             </span>
           </Box>
         </SpaceBetween>

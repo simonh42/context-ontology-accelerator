@@ -139,6 +139,19 @@ class _HypothesisFeed:
                 self.poll()
 
 
+def _citable_evidence(log: str) -> str:
+    """The sql and profile entries of the harness's evidence log, one JSON object per line."""
+    keep = []
+    for line in log.splitlines():
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if entry.get("kind") in ("sql", "profile"):
+            keep.append(json.dumps(entry, default=str))
+    return "\n".join(keep) + ("\n" if keep else "")
+
+
 def _session_rows(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """One row per kiro-cli run, including the one still running (no results yet)."""
     rows = []
@@ -249,6 +262,16 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
         ("report", (run / "report.md").read_text("utf-8")),
     ):
         jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
+    # What every sql:/profile: citation points to (the harness's own log, not the
+    # agent's files). Checker runs are left out: they repeat the gold questions' SQL
+    # and are not citations a reviewer looks up.
+    evidence = harness.harness_dir / "evidence.jsonl"
+    if evidence.exists():
+        jobs.put_text(
+            jobs.artifact_key(namespace, proposal_id, job_id, "evidence"),
+            _citable_evidence(evidence.read_text("utf-8", errors="replace")),
+            jobs.ARTIFACTS["evidence"][1],
+        )
     # For diagnosis: what the agent did and which hypotheses it tried. Not listed as
     # downloads (the API does not know them); read them from the bucket.
     for name, content_type in (("transcript.log", "text/plain"), ("hypotheses.jsonl", "application/x-ndjson")):

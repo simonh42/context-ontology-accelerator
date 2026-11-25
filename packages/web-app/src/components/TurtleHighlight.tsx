@@ -138,23 +138,61 @@ const PRE_STYLE: React.CSSProperties = {
   maxHeight: 500,
 };
 
-export function TurtleHighlight({ children }: { children: string }) {
+// An evidence citation literal: "sql:S9" or "profile:table.column".
+const CITATION_LITERAL =
+  /^"((?:sql:S\d+)|(?:profile:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?))"$/;
+
+export function TurtleHighlight({
+  children,
+  onCitation,
+}: {
+  children: string;
+  /** When set, citation literals ("sql:S9", "profile:t.c") become links that call it. */
+  onCitation?: (citation: string) => void;
+}) {
   // One HTML string instead of a React <span> per token, which is too many
   // fibers for large Turtle. Token text is HTML-escaped (only fixed colour hex
-  // values reach the style attr). Files over 1 MB fall back to plain text.
+  // values reach the style attr, and a citation only matches [\w.:] characters).
+  // Files over 1 MB fall back to plain text.
+  const linkCitations = !!onCitation;
   const html = React.useMemo(() => {
     if (children.length > 1_000_000) return null;
     return tokenize(children)
-      .map((t) =>
-        t.color
+      .map((t) => {
+        const cite =
+          linkCitations && t.color === COLORS.literal
+            ? CITATION_LITERAL.exec(t.text)
+            : null;
+        if (cite) {
+          return `<a href="#" data-citation="${cite[1]}" style="color:${t.color};text-decoration:underline">${escapeHtml(t.text)}</a>`;
+        }
+        return t.color
           ? `<span style="color:${t.color}">${escapeHtml(t.text)}</span>`
-          : escapeHtml(t.text),
-      )
+          : escapeHtml(t.text);
+      })
       .join("");
-  }, [children]);
+  }, [children, linkCitations]);
 
   if (html === null) {
     return <pre style={PRE_STYLE}>{children}</pre>;
   }
-  return <pre style={PRE_STYLE} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <pre
+      style={PRE_STYLE}
+      dangerouslySetInnerHTML={{ __html: html }}
+      onClick={
+        onCitation
+          ? (e) => {
+              const target = (e.target as HTMLElement).closest(
+                "a[data-citation]",
+              );
+              if (target) {
+                e.preventDefault();
+                onCitation(target.getAttribute("data-citation") ?? "");
+              }
+            }
+          : undefined
+      }
+    />
+  );
 }

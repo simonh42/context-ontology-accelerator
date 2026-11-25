@@ -199,3 +199,18 @@ def test_hypothesis_feed_publishes_only_when_the_log_grows(tmp_path: Path) -> No
     feed.poll()
     assert [[r["id"] for r in rows] for rows in published] == [["H1"], ["H1", "H2"]]
     assert published[-1][1]["problems"] == ["UNSOURCED"]
+
+
+def test_citable_evidence_keeps_queries_and_profiles_only() -> None:
+    log = "\n".join(
+        [
+            json.dumps({"kind": "check", "qids": ["q1"], "text": "x"}),
+            json.dumps({"kind": "sql", "id": "S1", "sql": "SELECT 1"}),
+            "not json",
+            json.dumps({"kind": "profile", "table": "t"}),
+            json.dumps({"kind": "find", "number": 5}),
+        ]
+    )
+    kept = [json.loads(line) for line in worker._citable_evidence(log).splitlines()]
+    assert [e["kind"] for e in kept] == ["sql", "profile"]
+    assert worker._citable_evidence("") == ""

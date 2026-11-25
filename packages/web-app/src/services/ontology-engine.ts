@@ -1072,6 +1072,8 @@ export interface GoldSetJob {
     /** The files the job started from; absent for jobs run before they were kept. */
     ontologyBeforeUrl?: string;
     r2rmlBeforeUrl?: string;
+    /** The queries and profiles the evidence citations point to; absent for older jobs. */
+    evidenceUrl?: string;
   };
   confirmation?: GoldSetConfirmation;
 }

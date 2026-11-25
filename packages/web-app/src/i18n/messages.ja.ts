@@ -1772,6 +1772,20 @@ export const MESSAGES_JA = {
   "{kept} kept; only kept hypotheses are in the result. Each is tested on the questions it should fix, and on passing questions it could break. Rolled back: it fixed fewer questions than it broke. Invalid: it failed a check (a leak, a missing citation or a validation error), so the agent must fix it and try again.":
     "{kept} 件を採用。結果に含まれるのは採用された仮説だけです。各仮説は、直すはずの質問と、壊す可能性のある正解済みの質問で検証されます。取り消し:直した質問より壊した質問の方が多かった。無効:検査(漏えい、出典の欠落、検証エラー)に通らなかったため、エージェントが修正して再試行する必要があります。",
   Hypotheses: "仮説",
+  "query log": "クエリログ",
+  "The query log of the job that wrote this citation is not available: the job ran before the log was kept, or its result was loaded from another job.":
+    "この出典を書いたジョブのクエリログはありません。ログを保存する前に実行されたジョブか、別のジョブの結果を読み込んでいます。",
+  "This citation is not in the job's query log.":
+    "この出典はジョブのクエリログにありません。",
+  "A read-only SELECT the agent ran with the sql tool. When its result reproduces a train question's expected answer, the agent writes down what the tables, columns, codes and joins in it mean, citing it.":
+    "エージェントが sql ツールで実行した読み取り専用の SELECT です。結果が学習用の質問の期待される回答と一致すると、エージェントはそこで使ったテーブル、列、コード、結合の意味を、このクエリを出典として書き込みます。",
+  "Its result matches the expected answer of: {ids}.":
+    "結果は次の質問の期待される回答と一致します:{ids}。",
+  "Its result matches no expected answer.":
+    "結果はどの期待される回答とも一致しません。",
+  "Result ({count} row(s))": "結果({count} 行)",
+  "A profile the agent ran of this table: for each column the missing values, distinct values, range and value counts.":
+    "エージェントが実行したこのテーブルのプロファイルです。各列の欠損値、異なる値の数、範囲、値の件数を示します。",
   "No hypothesis tested yet.": "まだ検証された仮説はありません。",
   Outcome: "結果",
   Hypothesis: "仮説",

@@ -22,6 +22,7 @@ import { useApiClient } from "@components/ApiClientProvider";
 import { SideBySideDiff } from "@components/SideBySideDiff";
 import { ButtonWithHint } from "@components/ButtonWithHint";
 import { HypothesisNote } from "./HypothesisDetail";
+import { type EvidenceLog, parseEvidence } from "./citations";
 import {
   applyGoldSetResult,
   fetchTurtleFromUrl,
@@ -441,6 +442,7 @@ export function GoldSetValidation({
   onApplied,
   onAutoModifiedOntology,
   onAutoModificationState,
+  onEvidence,
 }: {
   namespaceId: string;
   proposalId: string;
@@ -461,6 +463,11 @@ export function GoldSetValidation({
    * once it is, null when no job with a result has finished.
    */
   onAutoModificationState?: (state: "before" | "after" | null) => void;
+  /**
+   * Receives the completed job's query and profile log (what its evidence
+   * citations point to), fetched once per job; null when the job has none.
+   */
+  onEvidence?: (log: EvidenceLog | null) => void;
 }) {
   const { t } = useAppI18n();
   const apiClient = useApiClient();
@@ -531,6 +538,38 @@ export function GoldSetValidation({
       cancelled = true;
     };
   }, [autoModifiedJob]);
+
+  // The job's query log, for the citations on the page. Fetched once per job,
+  // like the auto-modified files (the presigned URL changes on every poll).
+  const evidenceCallback = useRef(onEvidence);
+  evidenceCallback.current = onEvidence;
+  const evidenceUrl = useRef<string | undefined>(undefined);
+  evidenceUrl.current =
+    job?.status === "completed" ? job.downloads?.evidenceUrl : undefined;
+  const evidenceJob =
+    job?.status === "completed" && job.downloads?.evidenceUrl
+      ? job.jobId
+      : null;
+  useEffect(() => {
+    const notify = evidenceCallback.current;
+    if (!notify) return;
+    const url = evidenceUrl.current;
+    if (!evidenceJob || !url) {
+      notify(null);
+      return;
+    }
+    let cancelled = false;
+    fetchTurtleFromUrl(url)
+      .then((text) => {
+        if (!cancelled) evidenceCallback.current?.(parseEvidence(text));
+      })
+      .catch(() => {
+        if (!cancelled) evidenceCallback.current?.(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [evidenceJob]);
 
   // Whether the proposal as saved is from before or after the latest result.
   const stateCallback = useRef(onAutoModificationState);
@@ -867,6 +906,11 @@ export function GoldSetValidation({
                       <Link href={job.downloads.reportUrl} external>
                         {t("report")}
                       </Link>
+                      {job.downloads.evidenceUrl && (
+                        <Link href={job.downloads.evidenceUrl} external>
+                          {t("query log")}
+                        </Link>
+                      )}
                     </SpaceBetween>
                   ) : (
                     "–"

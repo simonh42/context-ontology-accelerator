@@ -294,6 +294,14 @@ class TestJobView:
         assert body["downloads"]["ontologyBeforeUrl"].endswith(f"/jobs/{job_id}/before/ontology.ttl")
         assert body["downloads"]["r2rmlBeforeUrl"].endswith(f"/jobs/{job_id}/before/r2rml.ttl")
 
+    def test_completed_job_links_its_query_log_when_kept(self, env: FakeJobs) -> None:
+        from coa_ontology import gold_set_jobs
+
+        job_id = _complete(env)
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "evidence")] = '{"kind": "sql", "id": "S1"}\n'
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert body["downloads"]["evidenceUrl"].endswith(f"/jobs/{job_id}/evidence.jsonl")
+
     def test_questions_carry_their_expected_answers_from_the_gold_set(self, env: FakeJobs) -> None:
         from coa_ontology import gold_set_jobs
 
