@@ -1,12 +1,12 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Confirm a fixed ontology on the real path, in a throw-away namespace.
+"""Confirm an updated ontology on the real path, in a throw-away namespace.
 
 The in-process checker reproduces Tier 2's NL-to-SQL strategy. This confirmation
 runs the deployment itself: it creates a scratch namespace, registers the same
 database there, lets COA scan, enrich and induce it, replaces the induced
-proposal's ontology and R2RML with the fixed ones, accepts the proposal (so
+proposal's ontology and R2RML with the updated ones, accepts the proposal (so
 Neptune, OpenSearch and the VKG load it exactly as in production), and asks every
 gold question through ``POST /namespaces/{id}/query``: the full tier cascade,
 guardrails included. Then it deletes the namespace, unless asked to keep it.
@@ -33,10 +33,10 @@ from coa_workflow_agents.clients.coa_api_client import CoaApiClient, CoaApiError
 from pydantic import BaseModel, ConfigDict
 
 from .gold_set import GoldSet
+from .r2rml_sources import datasource_ids
 from .scoring import Answer, score
 
 _INDUCED_PREFIX_RE = re.compile(r"http://coa\.amazon\.com/namespace/([0-9a-f-]{36})/ontology/induced#")
-_DATASOURCE_RE = re.compile(r'(coa:datasourceId|<http://coa\.amazon\.com/vocab/coa#datasourceId>)\s+"([^"]+)"')
 _NOT_ANSWERABLE_RE = re.compile(r"^NOT_ANSWERABLE_(RANGE|FIELD):")
 _SOURCE_READY = {"PENDING_REVIEW"}
 _SOURCE_FAILED = {"SCAN_FAILED", "APPROVAL_FAILED", "REJECTED", "DELETE_FAILED"}
@@ -106,7 +106,7 @@ def rewrite_for_namespace(ontology: str, r2rml: str, namespace_id: str, source_i
     for old in prefixes:
         old_prefix = f"http://coa.amazon.com/namespace/{old}/ontology/induced#"
         ontology, r2rml = ontology.replace(old_prefix, new_prefix), r2rml.replace(old_prefix, new_prefix)
-    sources = {m.group(2) for m in _DATASOURCE_RE.finditer(r2rml)}
+    sources = datasource_ids(r2rml)
     if len(sources) > 1:
         raise ValueError(f"the R2RML maps {len(sources)} data sources; confirmation supports one")
     for old in sources:
@@ -267,7 +267,7 @@ class Confirmation:
                 "uploadRevisionId": urls["revisionId"],
             },
         )
-        self._step("replaced the proposal's ontology and R2RML with the fixed ones; accepting")
+        self._step("replaced the proposal's ontology and R2RML with the updated ones; accepting")
         self.client.accept_proposal(ns, pid)
         self._poll(
             lambda: self.client.get_proposal(ns, pid),

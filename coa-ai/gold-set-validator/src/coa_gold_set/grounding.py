@@ -3,10 +3,10 @@
 
 """Keep the agent's edits grounded in what an in-house warehouse would offer.
 
-The fixing agent may know a public dataset from its training (NHANES file and
-variable names, code meanings). A company's own warehouse is not on the internet,
-so a fix that relies on that memory says nothing about how the method would do
-there. Three guards keep every edit traceable to the job's own material: the
+The agent that updates the ontology may know a public dataset from its training
+(NHANES file and variable names, code meanings). A company's own warehouse is not
+on the internet, so an update that relies on that memory says nothing about how
+the method would do there. Three guards keep every edit traceable to the job's own material: the
 schema (R2RML), the data, the reference documents, and the train questions.
 
 ``profile``     A read-only data profile the agent can run on any mapped table, so

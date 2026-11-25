@@ -4,7 +4,7 @@
 """Where the generated SQL runs: the target database, read-only.
 
 The checker runs the SQL COA's Tier-2 writer generates against the real data,
-so a fix is judged on real results. Use a read-only login: the SQL firewall
+so an update is judged on real results. Use a read-only login: the SQL firewall
 already refuses anything but a single read, and the database login is the
 second line of defence.
 """

@@ -13,7 +13,7 @@
    does not parse, adds validation errors, or leaks gold answers or questions, and
    resumes the same session with its own report (train questions only) until every
    train question passes or the budget runs out.
-4. Writes the best accepted candidate (the fixed ontology), a triple-level diff,
+4. Writes the best accepted candidate (the updated ontology), a triple-level diff,
    and a report with train and holdout accuracy before and after.
 """
 

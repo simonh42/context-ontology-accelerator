@@ -3,7 +3,7 @@
 
 """Validate via Gold Set.
 
-Fixes a proposal's ontology and R2RML mappings with a sandboxed kiro-cli agent
+Updates a proposal's ontology and R2RML mappings with a sandboxed kiro-cli agent
 until COA's Tier-2 answering path answers every question of a gold set
 correctly. See ``docs/design/validate-via-gold-set.md``.
 """

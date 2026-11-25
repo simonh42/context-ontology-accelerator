@@ -1,10 +1,10 @@
 # Validate via Gold Set
 
-Fixes a proposal's ontology so that COA answers a **gold set** of questions
+Updates a proposal's ontology so that COA answers a **gold set** of questions
 correctly. A sandboxed [kiro-cli](https://kiro.dev/cli/) agent edits the
 ontology and its R2RML mappings and tests each edit with a checker that asks the
 questions through COA's own Tier-2 NL-to-SQL code. A harness that does not trust
-the agent re-checks every candidate itself. The output is the fixed ontology, a
+the agent re-checks every candidate itself. The output is the updated ontology, a
 triple-level diff and a report of train and holdout accuracy before and after.
 
 Design: [`docs/design/validate-via-gold-set.md`](../../docs/design/validate-via-gold-set.md).
@@ -46,7 +46,7 @@ Run from the repository root after `make setup`.
 # Answer the gold set once with the given ontology; no agent
 uv run coa-gold-set evaluate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --target t.yaml
 
-# Fix the ontology
+# Update the ontology
 uv run coa-gold-set validate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --target t.yaml \
   --out runs/my-run --max-sessions 4 --timeout-minutes 60
 ```
@@ -55,13 +55,13 @@ uv run coa-gold-set validate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --
 
 | Path | Contents |
 |---|---|
-| `fixed/ontology.ttl`, `fixed/r2rml.ttl` | The best accepted candidate: the fixed ontology |
+| `fixed/ontology.ttl`, `fixed/r2rml.ttl` | The best accepted candidate: the updated ontology |
 | `fixed/*.diff` | Every added (`+`) and removed (`-`) triple |
 | `report.md`, `report.json` | Per question: verdict before and after, SQL, rows |
 | `transcript.log` | The agent's sessions |
 | `workspace/`, `harness/` | The agent's working copy, and what it is judged against |
 
-`validate` uploads and accepts nothing. To use the fixed ontology, save it to the
+`validate` uploads and accepts nothing. To use the updated ontology, save it to the
 proposal and accept the proposal as usual.
 
 Give the agent reference documents with `--docs DIR` (text files: `.md`, `.txt`,
@@ -71,14 +71,14 @@ codebook or data dictionary.
 
 ## Confirming on the real path
 
-`confirm` checks a fixed ontology against the deployment itself, in a throw-away
+`confirm` checks an updated ontology against the deployment itself, in a throw-away
 namespace, so nothing about your real namespaces changes:
 
 1. creates a scratch namespace (`gold-set-<time>`);
 2. adds it to the credential secret's `<prefix>:namespace` tag (registration needs it);
 3. registers the same database, and waits for the scan and enrichment;
 4. approves the source and induces a proposal;
-5. replaces the proposal's ontology and R2RML with the fixed ones (pointed at the scratch
+5. replaces the proposal's ontology and R2RML with the updated ones (pointed at the scratch
    namespace and source), and accepts it;
 6. asks every gold question through `POST /namespaces/{id}/query`: the full tier
    cascade, with guardrails;

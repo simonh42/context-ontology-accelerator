@@ -1027,7 +1027,7 @@ export interface GoldSetQuestionResult {
   /** The gold answer as text (rows joined with "; "); absent for a refusal. */
   expectedAnswer?: string;
   tolerance?: number;
-  /** What the fixed ontology's answer returned, as text, or why it returned nothing. */
+  /** What the updated ontology's answer returned, as text, or why it returned nothing. */
   generated?: string;
 }
 
@@ -1123,7 +1123,7 @@ export async function getGoldSetValidationJob(
   );
 }
 
-/** Save the job's fixed ontology and R2RML as the proposal's new revision. */
+/** Save the job's updated ontology and R2RML as the proposal's new revision. */
 export async function applyGoldSetResult(
   apiClient: ApiClient,
   namespace: string,
@@ -1137,7 +1137,7 @@ export async function applyGoldSetResult(
 }
 
 /**
- * Confirm the fixed ontology end to end in a scratch namespace (created,
+ * Confirm the updated ontology end to end in a scratch namespace (created,
  * scanned, accepted and asked the gold set as you, then deleted).
  */
 export async function startGoldSetConfirmation(

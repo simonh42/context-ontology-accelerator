@@ -7,7 +7,7 @@
     coa-gold-set validate --ontology o.ttl --r2rml m.ttl --gold-set g.yaml --target t.yaml --out runs/x
 
 ``evaluate`` answers every question once with the given ontology and prints the
-verdicts (no agent). ``validate`` runs the full loop and writes the fixed ontology.
+verdicts (no agent). ``validate`` runs the full loop and writes the updated ontology.
 ``ablate`` answers the gold set with degraded copies of the ontology (bare, labels,
 full) to show how much of the score the ontology itself earns. ``probe`` asks a model
 to identify a database from its schema alone, to test whether an obfuscation leaks.
@@ -47,13 +47,13 @@ def main(argv: list[str] | None = None) -> int:
     ev = sub.add_parser("evaluate", help="answer the gold set once and print verdicts")
     _common(ev)
     ev.add_argument("--json", action="store_true", help="print JSON instead of a table")
-    va = sub.add_parser("validate", help="fix the ontology until the gold set is answered correctly")
+    va = sub.add_parser("validate", help="update the ontology until the gold set is answered correctly")
     _common(va)
     va.add_argument("--out", type=Path, default=None, help="run directory (default: runs/gold-set-<time>)")
     va.add_argument("--max-sessions", type=int, default=4)
     va.add_argument("--timeout-minutes", type=float, default=60.0)
     va.add_argument("--idle-minutes", type=float, default=10.0)
-    va.add_argument("--kiro-model", default=None, help="kiro-cli model for the fixing agent")
+    va.add_argument("--kiro-model", default=None, help="kiro-cli model for the agent that updates the ontology")
     va.add_argument("--docs", type=Path, default=None, help="reference documents the agent may read")
     va.add_argument(
         "--confirm", type=Path, default=None, help="confirm.yaml: also confirm the result in a scratch namespace"

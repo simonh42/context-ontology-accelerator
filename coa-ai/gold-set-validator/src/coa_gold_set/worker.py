@@ -10,7 +10,7 @@ the job row (which also serves as its liveness heartbeat) and writes artifacts
 to the ontology artifacts bucket (see ``coa_ontology.gold_set_jobs``).
 
 - ``validate`` runs the harness on the proposal's ontology with COA's own
-  executor and writes the fixed ontology, its diff and the report.
+  executor and writes the updated ontology, its diff and the report.
 - ``confirm`` runs the scratch-namespace confirmation of a completed job as the
   caller whose token the API stored, then deletes that token.
 """
@@ -20,7 +20,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import tempfile
 import threading
 import traceback
@@ -32,9 +31,9 @@ import boto3
 from .answers import format_generated
 from .gold_set import GoldSet
 from .logs import configure as configure_logs
+from .r2rml_sources import datasource_ids
 
 HEARTBEAT_SECONDS = 240
-_DATASOURCE_RE = re.compile(r'(?:coa:datasourceId|<[^>]*#datasourceId>)\s+"([^"]+)"')
 
 
 class _Heartbeat:
@@ -166,7 +165,7 @@ def _resolve_dialect(target: Any, namespace: str, r2rml: str) -> str:
 
     from .executors import build_executor
 
-    sources = sorted(set(_DATASOURCE_RE.findall(r2rml)))
+    sources = sorted(datasource_ids(r2rml))
     source_id = sources[0] if len(sources) == 1 else ""
     try:
         return asyncio.run(build_executor(target).resolve_target_dialect(namespace, source_id)) or "athena"
@@ -176,7 +175,7 @@ def _resolve_dialect(target: Any, namespace: str, r2rml: str) -> str:
 
 
 def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
-    """Fix the proposal's ontology against the job's gold set."""
+    """Update the proposal's ontology against the job's gold set."""
     from coa_ontology import dynamo_store
     from coa_ontology import gold_set_jobs as jobs
 
@@ -196,7 +195,7 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
     ontology, r2rml = proposal.get("ontology_turtle") or "", proposal.get("r2rml_turtle") or ""
     if not ontology or not r2rml:
         raise RuntimeError("the proposal has no ontology or R2RML")
-    # The inputs, for the console's side-by-side comparison with the fixed files.
+    # The inputs, for the console's side-by-side comparison with the updated files.
     for name, text in (("ontologyBefore", ontology), ("r2rmlBefore", r2rml)):
         jobs.put_text(jobs.artifact_key(namespace, proposal_id, job_id, name), text, jobs.ARTIFACTS[name][1])
 
@@ -291,8 +290,8 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
 
 
 def _source_jdbc_configuration(namespace: str, r2rml: str) -> dict[str, Any]:
-    """The JDBC configuration of the one source the fixed R2RML maps."""
-    sources = set(_DATASOURCE_RE.findall(r2rml))
+    """The JDBC configuration of the one source the updated R2RML maps."""
+    sources = datasource_ids(r2rml)
     if len(sources) != 1:
         raise RuntimeError(f"the confirmation supports one data source; the R2RML maps {len(sources)}")
     source_id = sources.pop()
@@ -310,7 +309,7 @@ def _source_jdbc_configuration(namespace: str, r2rml: str) -> dict[str, Any]:
 
 
 def run_confirm(namespace: str, proposal_id: str, job_id: str) -> None:
-    """Confirm a completed job's fixed ontology in a scratch namespace, as the caller."""
+    """Confirm a completed job's updated ontology in a scratch namespace, as the caller."""
     from coa_ontology import gold_set_jobs as jobs
 
     from .confirm import Confirmation, ConfirmSettings

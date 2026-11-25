@@ -215,7 +215,7 @@ describe("kiro-cli run rows", () => {
 });
 
 describe("questionsSummary", () => {
-  it("counts the questions that pass and fail after the fix", () => {
+  it("counts the questions that pass and fail after the update", () => {
     const q = (passedAfter: boolean) => ({
       id: "q",
       split: "train" as const,
@@ -223,7 +223,7 @@ describe("questionsSummary", () => {
       passedAfter,
     });
     expect(questionsSummary([q(true), q(true), q(false)])).toBe(
-      "2 pass, 1 fail after the fix",
+      "2 pass, 1 fail after the update",
     );
   });
 });
@@ -285,7 +285,7 @@ describe("GoldSetValidation", () => {
     renderPanel();
     expect(await screen.findByText("3 → 5 / 5")).toBeTruthy();
     // The questions are collapsed under a header that says how they fared.
-    expect(screen.getByText("1 pass, 0 fail after the fix")).toBeTruthy();
+    expect(screen.getByText("1 pass, 0 fail after the update")).toBeTruthy();
     const toggle = screen.getByText("Questions").closest("[aria-expanded]");
     expect(toggle?.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(toggle!);
@@ -381,8 +381,22 @@ describe("GoldSetValidation", () => {
     expect(await screen.findByText("No hypothesis tested yet.")).toBeTruthy();
   });
 
+  it("shows every gained question on hover when the list is shortened", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    const gained = Array.from({ length: 9 }, (_, i) => `q${i + 1}`);
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      hypotheses: [
+        { id: "H1", session: 1, outcome: "kept", note: "n", gained, lost: [] },
+      ],
+    });
+    renderPanel();
+    const cell = await screen.findByText("q1, q2, q3, q4, q5, q6 (+3 more)");
+    expect(cell.getAttribute("title")).toBe(gained.join(", "));
+  });
+
   it("shortens long question lists", () => {
-    expect(questionList(["a", "b", "c"], 2)).toBe("a, b (+1)");
+    expect(questionList(["a", "b", "c"], 2)).toBe("a, b (+1 more)");
     expect(questionList([])).toBe("–");
     expect(hypothesisOutcomeText("rolled back")).toBe("Not kept: rolled back");
   });

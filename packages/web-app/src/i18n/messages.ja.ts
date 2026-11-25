@@ -1778,6 +1778,7 @@ export const MESSAGES_JA = {
   Tested: "検証",
   "{tested} + {rechecked} re-checked": "{tested} + 再確認 {rechecked}",
   Gained: "正解になった質問",
+  "{items} (+{count} more)": "{items}(ほか {count} 件)",
   Lost: "不正解になった質問",
   Decided: "判定時刻",
   "After auto-modification, not applied": "自動修正後(未適用)",
@@ -2584,8 +2585,8 @@ export const MESSAGES_JA = {
     "優先ラベルと同じものは表記ゆれとして追加できません",
   // Validate via Gold Set (proposal page).
   "Validate via Gold Set": "ゴールドセットで検証",
-  "An agent fixes the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.":
-    "エージェントが、COA がゴールドセットの質問に正しく答えるまでオントロジーと R2RML を修正します。適用する前に結果を確認できます。",
+  "An agent updates the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.":
+    "エージェントが、COA がゴールドセットの質問に正しく答えるまでオントロジーと R2RML を更新します。適用する前に結果を確認できます。",
   "An agent edits this proposal's ontology and R2RML until COA answers every train question in the gold set correctly. Holdout questions are only measured. The proposal is not changed until you apply the result.":
     "エージェントが、COA がゴールドセットのすべての学習用質問に正しく答えるまで、このプロポーザルのオントロジーと R2RML を編集します。ホールドアウトの質問は測定にのみ使います。結果を適用するまでプロポーザルは変更されません。",
   Start: "開始",
@@ -2615,8 +2616,8 @@ export const MESSAGES_JA = {
   "Agent sessions": "エージェントのセッション",
   Seconds: "秒",
   Questions: "質問",
-  "{passed} pass, {failed} fail after the fix":
-    "修正後: 合格 {passed}、不合格 {failed}",
+  "{passed} pass, {failed} fail after the update":
+    "更新後: 合格 {passed}、不合格 {failed}",
   Split: "区分",
   Before: "修正前",
   After: "修正後",
@@ -2632,8 +2633,8 @@ export const MESSAGES_JA = {
   "No changes": "変更はありません",
   "{count} unchanged lines": "変更のない {count} 行",
   "Holdout questions": "ホールドアウトの質問",
-  "Questions kept from the agent, to measure whether the fix works on questions it never saw. A percentage draws a new random holdout for this run.":
-    "エージェントに見せない質問です。修正が見たことのない質問にも効くかを測ります。割合を選ぶと、この実行用に新しいホールドアウトを無作為に選びます。",
+  "Questions kept from the agent, to measure whether the update works on questions it never saw. A percentage draws a new random holdout for this run.":
+    "エージェントに見せない質問です。更新が見たことのない質問にも効くかを測ります。割合を選ぶと、この実行用に新しいホールドアウトを無作為に選びます。",
   "As marked in the file": "ファイルの指定どおり",
   "{percent}% of the questions, chosen at random":
     "質問の {percent}% (無作為に選択)",
@@ -2642,8 +2643,8 @@ export const MESSAGES_JA = {
   "no holdout": "ホールドアウトなし",
   "None (0%): every question is shown to the agent":
     "なし (0%): すべての質問をエージェントに見せます",
-  "With no holdout, nothing measures whether the fix works beyond these questions, so overfitting will not show.":
-    "ホールドアウトがないと、修正がこれらの質問以外にも効くかを測れないため、過学習は表に出ません。",
+  "With no holdout, nothing measures whether the update works beyond these questions, so overfitting will not show.":
+    "ホールドアウトがないと、更新がこれらの質問以外にも効くかを測れないため、過学習は表に出ません。",
   // Induction: Build choice.
   Build: "構築方法",
   "How to build the ontology.": "オントロジーの構築方法です。",

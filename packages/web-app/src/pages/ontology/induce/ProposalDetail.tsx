@@ -1335,7 +1335,7 @@ export function ProposalDetailPage() {
                 </ButtonWithHint>
                 <ButtonWithHint
                   hint={t(
-                    "An agent fixes the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
+                    "An agent updates the ontology and R2RML until COA answers a gold set of questions correctly. You review the result before applying it.",
                   )}
                   onClick={() => setGoldSetOpen(true)}
                   disabled={

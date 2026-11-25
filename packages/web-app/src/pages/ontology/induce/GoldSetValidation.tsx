@@ -47,7 +47,7 @@ export const goldSetJobStorageKey = (proposalId: string) =>
   `coa.goldSetJob.${proposalId}`;
 
 const HOLDOUT_FROM_FILE = "file";
-// 0 trains on every question: nothing measures whether the fix generalizes.
+// 0 trains on every question: nothing measures whether the update generalizes.
 export const HOLDOUT_PERCENTS = [0, 10, 20, 30, 40, 50];
 
 /** The API's `holdoutPercent` for a holdout choice; undefined keeps the file's split. */
@@ -151,7 +151,7 @@ export function questionsSummary(
   t: AppTranslate = formatEnglishMessage,
 ): string {
   const passed = questions.filter((q) => q.passedAfter).length;
-  return t("{passed} pass, {failed} fail after the fix", {
+  return t("{passed} pass, {failed} fail after the update", {
     passed,
     failed: questions.length - passed,
   });
@@ -266,10 +266,27 @@ export function hypothesisOutcomeText(
 }
 
 /** `q1, q2 (+3 more)`: a question list short enough for a table cell. */
-export function questionList(ids: string[] | undefined, max = 6): string {
+export function questionList(
+  ids: string[] | undefined,
+  max = 6,
+  t: AppTranslate = formatEnglishMessage,
+): string {
   if (!ids?.length) return "–";
   const shown = ids.slice(0, max).join(", ");
-  return ids.length > max ? `${shown} (+${ids.length - max})` : shown;
+  return ids.length > max
+    ? t("{items} (+{count} more)", { items: shown, count: ids.length - max })
+    : shown;
+}
+
+/** A shortened question list whose hover shows every question when some are hidden. */
+function QuestionListCell({ ids }: { ids: string[] | undefined }) {
+  const { t } = useAppI18n();
+  const text = questionList(ids, 6, t);
+  return ids && ids.length > 6 ? (
+    <span title={ids.join(", ")}>{text}</span>
+  ) : (
+    <>{text}</>
+  );
 }
 
 /**
@@ -386,14 +403,14 @@ export function GoldSetHypotheses({
             width: 150,
             minWidth: 60,
             header: t("Gained"),
-            cell: (h) => questionList(h.gained),
+            cell: (h) => <QuestionListCell ids={h.gained} />,
           },
           {
             id: "lost",
             width: 120,
             minWidth: 60,
             header: t("Lost"),
-            cell: (h) => questionList(h.lost),
+            cell: (h) => <QuestionListCell ids={h.lost} />,
           },
           {
             id: "passing",
@@ -699,12 +716,12 @@ export function GoldSetValidation({
           <FormField
             label={t("Holdout questions")}
             description={t(
-              "Questions kept from the agent, to measure whether the fix works on questions it never saw. A percentage draws a new random holdout for this run.",
+              "Questions kept from the agent, to measure whether the update works on questions it never saw. A percentage draws a new random holdout for this run.",
             )}
             warningText={
               holdout === "0"
                 ? t(
-                    "With no holdout, nothing measures whether the fix works beyond these questions, so overfitting will not show.",
+                    "With no holdout, nothing measures whether the update works beyond these questions, so overfitting will not show.",
                   )
                 : undefined
             }
