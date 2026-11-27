@@ -498,6 +498,11 @@ structure GoldSetDownloads {
     /// What the kiro-cli agent did (plain text). Present for completed and failed
     /// jobs once the run has ended; a failed job's downloads may hold only this.
     transcriptUrl: PresignedUrl
+
+    /// A JSON object with, for each question, the steps that explain how its SQL
+    /// follows from the ontology. Built when a completed job is first read, so it
+    /// can be absent while that is not yet done or the job's files cannot be read.
+    explanationsUrl: PresignedUrl
 }
 
 /// A scratch-namespace confirmation of a gold set job.

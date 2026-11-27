@@ -23,12 +23,16 @@ import { SideBySideDiff } from "@components/SideBySideDiff";
 import { ButtonWithHint } from "@components/ButtonWithHint";
 import { HypothesisNote } from "./HypothesisDetail";
 import { type EvidenceLog, parseEvidence } from "./citations";
+import { HowGenerated } from "./HowGenerated";
 import {
   applyGoldSetResult,
+  fetchJsonFromUrl,
   fetchTurtleFromUrl,
   getGoldSetValidationJob,
+  parseGoldSetExplanations,
   startGoldSetConfirmation,
   startGoldSetValidation,
+  type GoldSetExplanation,
   type GoldSetHypothesis,
   type GoldSetHypothesisOutcome,
   type GoldSetJob,
@@ -515,6 +519,14 @@ export function GoldSetValidation({
   const [timeoutMinutes, setTimeoutMinutes] = useState("60");
   const [holdout, setHoldout] = useState<string>(HOLDOUT_FROM_FILE);
   const [starting, setStarting] = useState(false);
+  // "How answer generated": the explanations file is fetched on the first click.
+  const [explained, setExplained] = useState<string | null>(null);
+  const [explanations, setExplanations] = useState<{
+    jobId: string;
+    byId: Record<string, GoldSetExplanation>;
+  } | null>(null);
+  const [explainLoading, setExplainLoading] = useState(false);
+  const [explainError, setExplainError] = useState<string | null>(null);
   const [startError, setStartError] = useState<string | null>(null);
   const [job, setJob] = useState<GoldSetJob | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -645,6 +657,29 @@ export function GoldSetValidation({
     if (saved) void load(saved);
   }, [proposalId, load]);
 
+  const explanationsUrl =
+    job?.status === "completed" ? job.downloads?.explanationsUrl : undefined;
+  const explainJobId = job?.jobId;
+  function explain(questionId: string) {
+    setExplained(questionId);
+    if (
+      explanations?.jobId === explainJobId ||
+      !explanationsUrl ||
+      !explainJobId
+    )
+      return;
+    setExplainLoading(true);
+    setExplainError(null);
+    fetchJsonFromUrl(explanationsUrl)
+      .then((raw) =>
+        setExplanations({
+          jobId: explainJobId,
+          byId: parseGoldSetExplanations(raw),
+        }),
+      )
+      .catch((e: Error) => setExplainError(e.message))
+      .finally(() => setExplainLoading(false));
+  }
   const active = goldSetJobIsActive(job);
   const activeCallback = useRef(onActiveChange);
   activeCallback.current = onActiveChange;
@@ -1190,12 +1225,40 @@ export function GoldSetValidation({
                       header: t("Reason"),
                       cell: (q) => q.reason ?? "",
                     },
+                    {
+                      id: "how",
+                      header: t("How answer generated"),
+                      cell: (q) =>
+                        explanationsUrl ? (
+                          <Button
+                            variant="inline-link"
+                            onClick={() => explain(q.id)}
+                          >
+                            {t("Explain")}
+                          </Button>
+                        ) : (
+                          "–"
+                        ),
+                    },
                   ]}
                 />
               </ExpandableSection>
             )}
           </SpaceBetween>
         </Container>
+      )}
+      {explained && (
+        <HowGenerated
+          questionId={explained}
+          explanation={
+            explanations?.jobId === explainJobId
+              ? explanations?.byId[explained]
+              : undefined
+          }
+          loading={explainLoading}
+          error={explainError}
+          onDismiss={() => setExplained(null)}
+        />
       )}
     </>
   );

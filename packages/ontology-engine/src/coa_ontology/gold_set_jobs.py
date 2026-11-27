@@ -45,6 +45,9 @@ ARTIFACTS = {
     "evidence": ("evidence.jsonl", "application/x-ndjson"),
     # What kiro-cli did, for diagnosis. Uploaded when the run ends, failed or not.
     "transcript": ("transcript.log", "text/plain"),
+    # How each question's SQL follows from the ontology, built when a finished job is
+    # first read (gold_set_explain) and kept. Absent until then.
+    "explanations": ("explanations.json", "application/json"),
 }
 # Artifacts every completed job has; the rest exist only for newer jobs.
 REQUIRED_ARTIFACTS = ("ontology", "r2rml", "diff", "report")

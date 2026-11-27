@@ -1806,6 +1806,11 @@ export const MESSAGES_JA = {
   Tested: "検証",
   "{tested} + {rechecked} re-checked": "{tested} + 再確認 {rechecked}",
   Gained: "正解になった質問",
+  "How answer generated": "回答の生成方法",
+  Explain: "説明",
+  "How the answer to {id} was generated": "{id} への回答の生成方法",
+  "No explanation is available for this question.":
+    "この質問の説明はありません。",
   "{items} (+{count} more)": "{items}(ほか {count} 件)",
   Lost: "不正解になった質問",
   Decided: "判定時刻",
