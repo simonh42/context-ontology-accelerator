@@ -48,6 +48,9 @@ ARTIFACTS = {
     # How each question's SQL follows from the ontology, built when a finished job is
     # first read (gold_set_explain) and kept. Absent until then.
     "explanations": ("explanations.json", "application/json"),
+    # What the SQL writer retrieved and was given for each question, written by the
+    # worker. The explanations are built from it when it exists.
+    "writerContext": ("writer-context.json", "application/json"),
 }
 # Artifacts every completed job has; the rest exist only for newer jobs.
 REQUIRED_ARTIFACTS = ("ontology", "r2rml", "diff", "report")

@@ -383,6 +383,32 @@ class TestJobView:
         stored = json.loads(env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "explanations")])
         assert stored["q1"]["steps"][0]["title"].startswith("1.")
 
+    def test_explanations_use_the_writer_context_the_worker_saved(self, env: FakeJobs) -> None:
+        import json
+
+        from coa_ontology import gold_set_jobs
+
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {
+                "status": "completed",
+                "questions": [{"id": "q1", "split": "train", "question": "How many?", "sql": "SELECT COUNT(*) FROM t"}],
+            },
+        )
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "ontology")] = (
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> . <urn:T> a owl:Class ."
+        )
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "r2rml")] = "@prefix rr: <urn:rr#> ."
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "writerContext")] = json.dumps(
+            {"q1": {"retrieved": ["t", "u"], "expanded": ["t", "u"], "steps": [], "prompt": "t: id"}}
+        )
+        env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS})
+        stored = json.loads(env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "explanations")])
+        assert stored["q1"]["promptContext"] == "t: id"
+        assert stored["q1"]["steps"][1]["title"] == "2. Retrieval: what the SQL writer was offered"
+
     def test_a_job_without_files_has_no_explanations_and_still_loads(self, env: FakeJobs) -> None:
         job_id = _complete(env)
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()

@@ -212,7 +212,9 @@ def _ensure_explanations(namespace: str, proposal_id: str, job_id: str, question
     try:
         from coa_ontology.gold_set_explain import explain_job
 
-        jobs.put_text(key, json.dumps(explain_job(questions, onto, r2rml)), jobs.ARTIFACTS["explanations"][1])
+        raw = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "writerContext"))
+        writer = json.loads(raw) if raw else None
+        jobs.put_text(key, json.dumps(explain_job(questions, onto, r2rml, writer)), jobs.ARTIFACTS["explanations"][1])
     except Exception:  # noqa: BLE001 — never fail the job view over an explanation
         _log.warning("gold_set_explanations_failed job=%s", job_id, exc_info=True)
 

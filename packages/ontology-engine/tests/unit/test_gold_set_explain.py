@@ -129,3 +129,46 @@ def test_explain_job_keeps_going_when_one_question_fails() -> None:
         [{"id": "a", "question": "q", "sql": "SELECT 1 FROM fct_lnzo5"}, {"id": "b", "sql": ""}], ONTOLOGY, R2RML
     )
     assert set(out) == {"a", "b"}
+
+
+WRITER = {
+    "retrieved": ["dw_pwxng8", "fct_lnzo5", "mst_phc8"],
+    "expanded": ["dw_pwxng8", "fct_lnzo5", "mst_phc8", "fct_xkz1"],
+    "steps": [{"step": "retrieve", "status": "ok", "tables": ["dw_pwxng8"], "kept": 3}],
+    "prompt": "dw_pwxng8: f2850 -- Whether a doctor ever gave a diagnosis. 9 = yes; 7 = no\nfct_lnzo5: cpv",
+}
+
+
+def test_retrieval_step_shows_what_the_writer_was_offered_and_used() -> None:
+    e = ex.explain(
+        {
+            "id": "q",
+            "question": "How many people were told they have high blood pressure?",
+            "sql": "SELECT COUNT(*) FROM dw_pwxng8 WHERE f2850 = '9'",
+        },
+        ex.build_index(ONTOLOGY, R2RML),
+        WRITER,
+    )
+    titles = [s["title"] for s in e["steps"]]
+    assert titles[1] == "2. Retrieval: what the SQL writer was offered"
+    assert [t[0] for t in titles] == list("1234567")
+    text = _text(e)
+    assert "#1 `dw_pwxng8` (class **dw_pwxng8**): used in the SQL" in text
+    assert "#2 `fct_lnzo5`" in text and "offered, not used" in text
+    assert "Added by following foreign keys" in text and "`fct_xkz1`" in text
+    assert e["promptContext"] == WRITER["prompt"]
+
+
+def test_a_code_meaning_is_checked_against_the_prompt() -> None:
+    index = ex.build_index(ONTOLOGY, R2RML)
+    question = {"id": "q", "question": "q", "sql": "SELECT COUNT(*) FROM dw_pwxng8 WHERE f2850 = '9'"}
+    seen = _text(ex.explain(question, index, WRITER))
+    assert "this wording was in the prompt the writer received" in seen
+    cut = _text(ex.explain(question, index, {**WRITER, "prompt": "dw_pwxng8: f2850"}))
+    assert "this wording was NOT found in the prompt" in cut
+
+
+def test_without_writer_context_the_steps_are_unchanged() -> None:
+    e = _steps("q", "SELECT COUNT(*) FROM dw_pwxng8")
+    assert "promptContext" not in e
+    assert not any("Retrieval" in s["title"] for s in e["steps"])

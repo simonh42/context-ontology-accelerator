@@ -293,8 +293,13 @@ def _name(index: Index, uri: str) -> str:
     return (term.label if term and term.label else uri.rsplit("#", 1)[-1]) or uri
 
 
-def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
-    """One question's step-by-step explanation (JSON-ready)."""
+def explain(question: dict[str, Any], index: Index, writer: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One question's step-by-step explanation (JSON-ready).
+
+    ``writer`` is what the SQL writer retrieved and was given for this question (the
+    worker's ``writer-context.json`` entry); without it the retrieval and prompt checks
+    are left out.
+    """
     text, sql = str(question.get("question") or ""), str(question.get("sql") or "").strip()
     out: dict[str, Any] = {"id": question.get("id"), "question": text, "sql": sql, "steps": []}
     steps: list[dict[str, Any]] = out["steps"]
@@ -317,8 +322,16 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
     if q.group_by:
         what.append(_item("Groups by " + ", ".join(f"`{g}`" for g in q.group_by)))
     if q.filters:
-        what.append(_item(f"Keeps rows by {len(q.filters)} condition(s), explained in step 5"))
-    steps.append({"title": "1. What the query computes", "items": what or [_item(sql[:200])]})
+        what.append(_item(f"Keeps rows by {len(q.filters)} condition(s), explained under Conditions, codes and casts"))
+    steps.append({"title": "What the query computes", "items": what or [_item(sql[:200])]})
+    writer = writer or {}
+    prompt = str(writer.get("prompt") or "")
+    if writer:
+        steps.append(
+            {"title": "Retrieval: what the SQL writer was offered", "items": _retrieval_items(q, writer, index)}
+        )
+        if prompt:
+            out["promptContext"] = prompt
 
     # 2. Question wording -> ontology classes and properties.
     items: list[dict[str, str]] = []
@@ -365,7 +378,7 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
         )
     steps.append(
         {
-            "title": "2. Question wording → ontology",
+            "title": "Question wording → ontology",
             "items": items[:_MAX_ITEMS] or [_item("No class or property label matches the question's words.")],
         }
     )
@@ -389,7 +402,7 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
         uri = index.columns.get((table, column))
         if uri:
             items.append(_item(f"Property **{_name(index, uri)}** → column `{table}.{column}`"))
-    steps.append({"title": "3. Ontology → database schema (R2RML)", "items": items[: _MAX_ITEMS * 2]})
+    steps.append({"title": "Ontology → database schema (R2RML)", "items": items[: _MAX_ITEMS * 2]})
 
     # 4. Joins and keys.
     items = []
@@ -419,7 +432,7 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
                 else "Several tables are read but no join condition was found."
             )
         )
-    steps.append({"title": "4. Joins and keys", "items": items})
+    steps.append({"title": "Joins and keys", "items": items})
 
     # 5. Conditions and what codes mean.
     items = []
@@ -431,6 +444,9 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
             continue
         clauses = _clauses(term.comment, literal)
         meaning = "; ".join(clauses) if clauses else _first_sentence(term.comment)
+        if prompt and clauses:
+            seen = any(c[:40] in prompt for c in clauses)
+            meaning += " — this wording " + ("was" if seen else "was NOT found") + " in the prompt the writer received"
         items.append(_item(f"`{column} {op} '{literal}'` on **{term.label or column}**", meaning))
     for c in q.cases:
         items.append(
@@ -446,7 +462,7 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
                 "every column is declared text in the ontology, so numbers are cast before they are compared or summed",
             )
         )
-    steps.append({"title": "5. Conditions, codes and casts", "items": items or [_item("The query has no conditions.")]})
+    steps.append({"title": "Conditions, codes and casts", "items": items or [_item("The query has no conditions.")]})
 
     # 6. Result.
     expected = question.get("expectedAnswer")
@@ -465,8 +481,42 @@ def explain(question: dict[str, Any], index: Index) -> dict[str, Any]:
     items.append(
         _item("It matches." if question.get("passedAfter") else "It does not match.", str(question.get("reason") or ""))
     )
-    steps.append({"title": "6. Result", "items": items})
+    steps.append({"title": "Result", "items": items})
+    for number, step in enumerate(steps, 1):
+        step["title"] = f"{number}. {step['title']}"
     return out
+
+
+def _retrieval_items(q: _Sql, writer: dict[str, Any], index: Index) -> list[dict[str, str]]:
+    """What retrieval offered, in rank order, against the tables the SQL used."""
+    retrieved = [str(t) for t in writer.get("retrieved") or []]
+    expanded = [str(t) for t in writer.get("expanded") or []]
+    added = [t for t in expanded if t not in retrieved]
+    used = set(q.tables)
+    items = []
+    for rank, table in enumerate(retrieved[:_MAX_ITEMS], 1):
+        cls = index.tables.get(table, ("",))[0]
+        label = f" (class **{_name(index, cls)}**)" if cls else ""
+        items.append(
+            _item(f"#{rank} `{table}`{label}: " + ("used in the SQL" if table in used else "offered, not used"))
+        )
+    if len(retrieved) > _MAX_ITEMS:
+        items.append(_item(f"…and {len(retrieved) - _MAX_ITEMS} more retrieved tables"))
+    if added:
+        items.append(
+            _item(
+                "Added by following foreign keys one step from the retrieved tables: "
+                + ", ".join(f"`{t}`" + (" (used)" if t in used else "") for t in added)
+            )
+        )
+    elif retrieved:
+        items.append(_item("No further tables were added by foreign-key expansion."))
+    missing = sorted(used - set(retrieved) - set(expanded))
+    if missing:
+        items.append(_item("The SQL reads " + ", ".join(f"`{t}`" for t in missing) + ", which retrieval did not offer"))
+    if not retrieved:
+        items.append(_item("Retrieval returned no tables for this question."))
+    return items
 
 
 def q_table(index: Index, cls_uri: str) -> str:
@@ -492,13 +542,21 @@ def _relationship(index: Index, t1: str, c1: str, t2: str, c2: str) -> Term | No
     return best
 
 
-def explain_job(questions: list[dict[str, Any]], ontology_turtle: str, r2rml_turtle: str) -> dict[str, Any]:
-    """``{question id: explanation}`` for every question of a finished job."""
+def explain_job(
+    questions: list[dict[str, Any]],
+    ontology_turtle: str,
+    r2rml_turtle: str,
+    writer: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """``{question id: explanation}`` for every question of a finished job.
+
+    ``writer`` maps a question id to what the SQL writer retrieved and was given.
+    """
     index = build_index(ontology_turtle, r2rml_turtle)
     result = {}
     for q in questions:
         try:
-            result[str(q.get("id"))] = explain(q, index)
+            result[str(q.get("id"))] = explain(q, index, (writer or {}).get(str(q.get("id"))))
         except Exception as e:  # noqa: BLE001 — one unreadable question must not hide the others
             result[str(q.get("id"))] = {
                 "id": q.get("id"),

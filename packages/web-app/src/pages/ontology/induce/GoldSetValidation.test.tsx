@@ -430,6 +430,7 @@ describe("GoldSetValidation", () => {
       q3: {
         question: "Mean systolic by sex?",
         sql: "SELECT 1 FROM t",
+        promptContext: "fct_xkz1: oxf -- first systolic",
         steps: [
           {
             title: "2. Question wording → ontology",
@@ -457,6 +458,12 @@ describe("GoldSetValidation", () => {
     );
     expect(screen.getByText("fct_xkz1", { selector: "strong" })).toBeTruthy();
     expect(screen.getByText("Oscillometric exam")).toBeTruthy();
+    fireEvent.click(
+      screen.getByText("Full prompt context").closest("[aria-expanded]")!,
+    );
+    expect(screen.getByTestId("prompt-context").textContent).toBe(
+      "fct_xkz1: oxf -- first systolic",
+    );
   });
 
   it("shows no Explain link for a job without explanations", async () => {

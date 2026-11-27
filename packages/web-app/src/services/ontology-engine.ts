@@ -1169,6 +1169,8 @@ export interface GoldSetExplanation {
   id?: string;
   question?: string;
   sql?: string;
+  /** The schema text the SQL writer received, when the job recorded it. */
+  promptContext?: string;
   steps: GoldSetExplanationStep[];
 }
 
@@ -1185,6 +1187,8 @@ export function parseGoldSetExplanations(
       id,
       question: typeof v.question === "string" ? v.question : undefined,
       sql: typeof v.sql === "string" ? v.sql : undefined,
+      promptContext:
+        typeof v.promptContext === "string" ? v.promptContext : undefined,
       steps: v.steps
         .filter((st) => st && typeof st.title === "string")
         .map((st) => ({

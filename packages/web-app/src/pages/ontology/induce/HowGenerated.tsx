@@ -4,6 +4,7 @@
 import type { ReactNode } from "react";
 import Alert from "@cloudscape-design/components/alert";
 import Box from "@cloudscape-design/components/box";
+import ExpandableSection from "@cloudscape-design/components/expandable-section";
 import Modal from "@cloudscape-design/components/modal";
 import Spinner from "@cloudscape-design/components/spinner";
 import SpaceBetween from "@cloudscape-design/components/space-between";
@@ -94,6 +95,26 @@ export function HowGenerated({
                 </ul>
               </div>
             ))}
+            {explanation.promptContext && (
+              <ExpandableSection
+                headerText={t("Full prompt context")}
+                headerDescription={t(
+                  "The schema text the SQL writer received for this question, exactly as sent.",
+                )}
+              >
+                <pre
+                  data-testid="prompt-context"
+                  style={{
+                    whiteSpace: "pre-wrap",
+                    margin: 0,
+                    maxHeight: 360,
+                    overflow: "auto",
+                  }}
+                >
+                  {explanation.promptContext}
+                </pre>
+              </ExpandableSection>
+            )}
           </>
         )}
       </SpaceBetween>

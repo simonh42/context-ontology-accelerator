@@ -290,6 +290,17 @@ def run_validate(namespace: str, proposal_id: str, job_id: str) -> None:
                 "generated": format_generated(a),
             }
         )
+    # Before the job is marked completed: the first read of a completed job builds and keeps
+    # its explanations, which must already find this file.
+    # What the SQL writer retrieved and was given for each question of the final check;
+    # the console's "How answer generated" explanations are built from it.
+    writer_context = {r.qid: r.writer for r in result.after.evaluation.results if r.writer}
+    if writer_context:
+        jobs.put_text(
+            jobs.artifact_key(namespace, proposal_id, job_id, "writerContext"),
+            json.dumps(writer_context),
+            jobs.ARTIFACTS["writerContext"][1],
+        )
     update(
         {
             "status": "completed",

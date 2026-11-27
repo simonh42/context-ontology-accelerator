@@ -33,6 +33,26 @@ DEFAULT_CONCURRENCY = 4
 CHECKER_PROFILE = {"userId": "gold-set-checker", "globalRoles": ["platform-admin"]}
 
 
+MAX_PROMPT_CHARS = 40_000
+# The writer's trace steps worth showing; the rest (timings, embeddings) are noise here.
+_TRACE_KEEP = ("retrieve", "graph_expand", "graph_expand_ontology", "same_name_tables", "same_name_partial")
+
+
+def writer_record(result: Any) -> dict[str, Any]:
+    """The part of an ``NLtoSQLResult`` that explains how the writer got its SQL."""
+    steps = [
+        {k: v for k, v in step.items() if k not in ("ms",)}
+        for step in (getattr(result, "trace_steps", None) or [])
+        if isinstance(step, dict) and step.get("step") in _TRACE_KEEP
+    ]
+    return {
+        "retrieved": list(getattr(result, "retrieved_tables", None) or []),
+        "expanded": list(getattr(result, "expanded_tables", None) or []),
+        "steps": steps,
+        "prompt": str(getattr(result, "ddl_context", "") or "")[:MAX_PROMPT_CHARS],
+    }
+
+
 @dataclass
 class QuestionResult:
     """One question's answer and verdict."""
@@ -47,6 +67,10 @@ class QuestionResult:
     error: str = ""
     retrieved_tables: list[str] = field(default_factory=list)
     expanded_tables: list[str] = field(default_factory=list)
+    # What the SQL writer was given and did for this question (``WriterRecord`` as a
+    # dict): the retrieval order, the expansion, the prompt's schema text. Empty when
+    # the writer was not reached.
+    writer: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -149,6 +173,7 @@ class Evaluator:
         self._model_id = model_id
         self._region = region or target.region
         self._concurrency = concurrency
+        self._writer_seen: dict[str, dict[str, Any]] = {}
 
     def evaluate(self, ontology_turtle: str, r2rml_turtle: str, questions: list[GoldQuestion]) -> Evaluation:
         """Project the candidate, run the validators, answer every question."""
@@ -199,6 +224,7 @@ class Evaluator:
         from coa_serve.tier2.cedar_authorizer import RealCedarAuthorizer
 
         generator = SQLGenerator(llm_client=llm, vector_client=LocalVectorClient(sandbox.vectors))
+        self._record_writer(generator)
         executor = build_executor(self._target)
         # The real Cedar engine on the shipped seed policies, for a platform admin
         # (CHECKER_PROFILE): the check judges the ontology, not a caller's grants,
@@ -211,6 +237,22 @@ class Evaluator:
             graph_client=LocalGraphClient(sandbox.neptune),
             sources_registry=getattr(executor, "sources_registry", None),
         )
+
+    def _record_writer(self, generator: Any) -> None:
+        """Remember, per question, what the SQL writer retrieved and was given.
+
+        The generator's result already carries the retrieval order, the foreign-key
+        expansion and the schema text of its prompt; the strategy above it drops them.
+        Wrapping ``generate`` keeps them without changing what the writer does.
+        """
+        original = generator.generate
+
+        async def recording(question: str, *args: Any, **kwargs: Any) -> Any:
+            result = await original(question, *args, **kwargs)
+            self._writer_seen[question] = writer_record(result)
+            return result
+
+        generator.generate = recording
 
     async def _answer(self, strategy: Any, namespace: str, q: GoldQuestion) -> QuestionResult:
         from coa_serve.tier2.strategy import StrategyContext, not_answerable_kind
@@ -238,6 +280,7 @@ class Evaluator:
         except Exception as e:  # noqa: BLE001 — refusals and failures are answers too
             answer.error = f"{type(e).__name__}: {e}"
         verdict: Score = score(q, answer)
+        writer = self._writer_seen.pop(q.question, {})
         return QuestionResult(
             qid=q.id,
             question=q.question,
@@ -249,4 +292,5 @@ class Evaluator:
             error=answer.error,
             retrieved_tables=retrieved,
             expanded_tables=expanded,
+            writer=writer,
         )

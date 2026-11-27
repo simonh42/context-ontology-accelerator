@@ -1809,6 +1809,9 @@ export const MESSAGES_JA = {
   "How answer generated": "回答の生成方法",
   Explain: "説明",
   "How the answer to {id} was generated": "{id} への回答の生成方法",
+  "Full prompt context": "プロンプトコンテキスト全文",
+  "The schema text the SQL writer received for this question, exactly as sent.":
+    "この質問で SQL ライターが受け取ったスキーマテキストを、送信されたとおりに表示します。",
   "No explanation is available for this question.":
     "この質問の説明はありません。",
   "{items} (+{count} more)": "{items}(ほか {count} 件)",
