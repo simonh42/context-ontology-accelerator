@@ -54,6 +54,9 @@ class FakeJobs:
     def get_text(self, key: str) -> str | None:
         return self.objects.get(key)
 
+    def put_text(self, key: str, text: str, content_type: str) -> None:
+        self.objects[key] = text
+
     def launch_task(self, *args: Any) -> str:
         if self.launch_error:
             raise self.launch_error
@@ -79,6 +82,7 @@ def env() -> Any:
         "get_job",
         "object_size",
         "get_text",
+        "put_text",
         "launch_task",
         "store_caller_token",
         "delete_caller_token",
@@ -347,6 +351,42 @@ class TestJobView:
         env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "transcript")] = "kiro-cli output"
         body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
         assert body["downloads"]["transcriptUrl"].endswith(f"/jobs/{job_id}/transcript.log")
+
+    def test_first_view_of_a_completed_job_builds_and_links_its_explanations(self, env: FakeJobs) -> None:
+        import json
+
+        from coa_ontology import gold_set_jobs
+
+        job_id = _start(env).json()["jobId"]
+        env.update_job(
+            NS,
+            job_id,
+            {
+                "status": "completed",
+                "questions": [
+                    {
+                        "id": "q1",
+                        "split": "train",
+                        "question": "How many?",
+                        "sql": "SELECT COUNT(*) FROM t",
+                        "passed_after": True,
+                    }
+                ],
+            },
+        )
+        onto = "@prefix owl: <http://www.w3.org/2002/07/owl#> . <urn:T> a owl:Class ."
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "ontology")] = onto
+        env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "r2rml")] = "@prefix rr: <urn:rr#> ."
+        url = f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}"
+        body = env.client.get(url, params={"namespace": NS}).json()
+        assert body["downloads"]["explanationsUrl"].endswith(f"/jobs/{job_id}/explanations.json")
+        stored = json.loads(env.objects[gold_set_jobs.artifact_key(NS, PID, job_id, "explanations")])
+        assert stored["q1"]["steps"][0]["title"].startswith("1.")
+
+    def test_a_job_without_files_has_no_explanations_and_still_loads(self, env: FakeJobs) -> None:
+        job_id = _complete(env)
+        body = env.client.get(f"/ontology/proposals/{PID}/gold-set/jobs/{job_id}", params={"namespace": NS}).json()
+        assert "explanationsUrl" not in body["downloads"]
 
     def test_failed_job_links_only_its_transcript(self, env: FakeJobs) -> None:
         from coa_ontology import gold_set_jobs

@@ -194,6 +194,29 @@ def expected_answers(job: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return out
 
 
+def _ensure_explanations(namespace: str, proposal_id: str, job_id: str, questions: list[dict[str, Any]]) -> None:
+    """Build the per-question explanations once, from the job's updated ontology and R2RML.
+
+    Best effort: a job without files, or one the explainer cannot read, simply has no
+    explanations link, and the job view is unaffected.
+    """
+    import json
+
+    key = jobs.artifact_key(namespace, proposal_id, job_id, "explanations")
+    if not questions or jobs.object_size(key) is not None:
+        return
+    onto = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "ontology"))
+    r2rml = jobs.get_text(jobs.artifact_key(namespace, proposal_id, job_id, "r2rml"))
+    if not onto or not r2rml:
+        return
+    try:
+        from coa_ontology.gold_set_explain import explain_job
+
+        jobs.put_text(key, json.dumps(explain_job(questions, onto, r2rml)), jobs.ARTIFACTS["explanations"][1])
+    except Exception:  # noqa: BLE001 — never fail the job view over an explanation
+        _log.warning("gold_set_explanations_failed job=%s", job_id, exc_info=True)
+
+
 def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
     """The job in its wire shape (camelCase, per the Smithy model)."""
     expected = expected_answers(job)
@@ -279,6 +302,8 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
     if out["status"] in ("completed", "failed"):
         ns, pid, jid = namespace, job["proposal_id"], job["job_id"]
         completed = out["status"] == "completed"
+        if completed:
+            _ensure_explanations(ns, pid, jid, out["questions"])
         downloads = {}
         for name in jobs.ARTIFACTS:
             key = jobs.artifact_key(ns, pid, jid, name)

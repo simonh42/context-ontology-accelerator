@@ -27,6 +27,7 @@ const api = {
   startGoldSetConfirmation: vi.fn(),
   startGoldSetValidation: vi.fn(),
   fetchTurtleFromUrl: vi.fn(),
+  fetchJsonFromUrl: vi.fn(),
 };
 vi.mock("../../../services/ontology-engine", () => ({
   getGoldSetValidationJob: (...a: unknown[]) =>
@@ -36,6 +37,14 @@ vi.mock("../../../services/ontology-engine", () => ({
     api.startGoldSetConfirmation(...a),
   startGoldSetValidation: (...a: unknown[]) => api.startGoldSetValidation(...a),
   fetchTurtleFromUrl: (...a: unknown[]) => api.fetchTurtleFromUrl(...a),
+  fetchJsonFromUrl: (...a: unknown[]) => api.fetchJsonFromUrl(...a),
+  parseGoldSetExplanations: (raw: unknown) => {
+    // The real parser: the mock above replaces the whole module.
+    const out: Record<string, unknown> = {};
+    for (const [id, v] of Object.entries((raw ?? {}) as Record<string, object>))
+      out[id] = { id, ...v };
+    return out;
+  },
 }));
 vi.mock("@components/ApiClientProvider", () => ({ useApiClient: () => ({}) }));
 
@@ -410,6 +419,56 @@ describe("GoldSetValidation", () => {
       );
     },
   );
+
+  it("opens a step-by-step explanation from the How answer generated column", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue({
+      ...COMPLETED,
+      downloads: { ...COMPLETED.downloads, explanationsUrl: "https://s3/e" },
+    });
+    api.fetchJsonFromUrl.mockResolvedValue({
+      q3: {
+        question: "Mean systolic by sex?",
+        sql: "SELECT 1 FROM t",
+        steps: [
+          {
+            title: "2. Question wording → ontology",
+            items: [
+              {
+                text: "Class **fct_xkz1** (table `fct_xkz1`)",
+                detail: "Oscillometric exam",
+              },
+            ],
+          },
+        ],
+      },
+    });
+    renderPanel();
+    fireEvent.click(
+      (await screen.findByText("Questions")).closest("[aria-expanded]")!,
+    );
+    fireEvent.click(await screen.findByText("Explain"));
+    expect(
+      await screen.findByText("2. Question wording → ontology"),
+    ).toBeTruthy();
+    expect(api.fetchJsonFromUrl).toHaveBeenCalledWith("https://s3/e");
+    expect(screen.getByTestId("explained-sql").textContent).toBe(
+      "SELECT 1 FROM t",
+    );
+    expect(screen.getByText("fct_xkz1", { selector: "strong" })).toBeTruthy();
+    expect(screen.getByText("Oscillometric exam")).toBeTruthy();
+  });
+
+  it("shows no Explain link for a job without explanations", async () => {
+    window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");
+    api.getGoldSetValidationJob.mockResolvedValue(COMPLETED);
+    renderPanel();
+    fireEvent.click(
+      (await screen.findByText("Questions")).closest("[aria-expanded]")!,
+    );
+    await screen.findByText("How answer generated");
+    expect(screen.queryByText("Explain")).toBeNull();
+  });
 
   it("links the transcript of a failed job", async () => {
     window.localStorage.setItem(goldSetJobStorageKey("p-1"), "job-1");

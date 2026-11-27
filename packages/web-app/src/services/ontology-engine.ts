@@ -1094,6 +1094,8 @@ export interface GoldSetJob {
     evidenceUrl?: string;
     /** What the kiro-cli agent did; completed and failed jobs, once the run has ended. */
     transcriptUrl?: string;
+    /** Per-question explanations of how the SQL follows from the ontology; built on first read. */
+    explanationsUrl?: string;
   };
   confirmation?: GoldSetConfirmation;
 }
@@ -1148,6 +1150,52 @@ export async function getGoldSetValidationJob(
   return apiClient.get<GoldSetJob>(
     `${goldSetBase(namespace, proposalId)}/jobs/${encodeURIComponent(jobId)}`,
   );
+}
+
+/** One line of an explanation; `**bold**` and `` `code` `` mark up the text. */
+export interface GoldSetExplanationItem {
+  text: string;
+  detail?: string;
+}
+
+/** A numbered step of an explanation. */
+export interface GoldSetExplanationStep {
+  title: string;
+  items: GoldSetExplanationItem[];
+}
+
+/** How the SQL that answered one question follows from the ontology. */
+export interface GoldSetExplanation {
+  id?: string;
+  question?: string;
+  sql?: string;
+  steps: GoldSetExplanationStep[];
+}
+
+/** The explanations file: a question id to its explanation; anything malformed is dropped. */
+export function parseGoldSetExplanations(
+  raw: unknown,
+): Record<string, GoldSetExplanation> {
+  const out: Record<string, GoldSetExplanation> = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    const v = value as Partial<GoldSetExplanation> | null;
+    if (!v || !Array.isArray(v.steps)) continue;
+    out[id] = {
+      id,
+      question: typeof v.question === "string" ? v.question : undefined,
+      sql: typeof v.sql === "string" ? v.sql : undefined,
+      steps: v.steps
+        .filter((st) => st && typeof st.title === "string")
+        .map((st) => ({
+          title: st.title,
+          items: (Array.isArray(st.items) ? st.items : []).filter(
+            (i) => i && typeof i.text === "string",
+          ),
+        })),
+    };
+  }
+  return out;
 }
 
 /** Save the job's updated ontology and R2RML as the proposal's new revision. */
