@@ -2036,6 +2036,7 @@ export const MESSAGES_JA = {
   Stage: "ステージ",
   Duration: "所要時間",
   Cost: "コスト",
+  Total: "合計",
   "{credits} credits ({cost})": "{credits} クレジット（{cost}）",
   Detail: "詳細",
   Resolved: "解決済み",

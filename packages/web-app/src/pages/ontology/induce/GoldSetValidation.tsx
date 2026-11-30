@@ -124,6 +124,31 @@ export function sessionSeconds(
   return Math.max(0, Math.round((now - Date.parse(s.startedAt)) / 1000));
 }
 
+/** A row of the kiro-cli runs table: a run, or the "Total" row after the last one. */
+export type SessionRow = GoldSetSession & { isTotal?: boolean };
+
+/** The time and credits of all runs so far (a running run counts for its time so far). */
+export function sessionTotals(
+  sessions: GoldSetSession[],
+  now: number,
+): { seconds: number | undefined; credits: number | undefined } {
+  const seconds = sessions
+    .map((s) => sessionSeconds(s, now))
+    .filter((v): v is number => v !== undefined);
+  const credits = sessions
+    .map((s) => s.credits)
+    .filter((v): v is number => v != null);
+  return {
+    seconds: seconds.length ? seconds.reduce((a, b) => a + b, 0) : undefined,
+    credits: credits.length ? credits.reduce((a, b) => a + b, 0) : undefined,
+  };
+}
+
+/** The runs followed by a "Total" row (none when there are no runs). */
+export function sessionRows(sessions: GoldSetSession[]): SessionRow[] {
+  return sessions.length ? [...sessions, { isTotal: true }] : [];
+}
+
 /** "42s", "3m 05s", "1h 02m". */
 export function formatDuration(seconds: number | undefined): string {
   if (seconds === undefined) return "–";
@@ -1106,7 +1131,7 @@ export function GoldSetValidation({
                     {t("kiro-cli runs")}
                   </Header>
                 }
-                items={job.sessions ?? []}
+                items={sessionRows(job.sessions ?? [])}
                 wrapLines
                 empty={
                   <Box textAlign="center" color="text-body-secondary">
@@ -1119,17 +1144,23 @@ export function GoldSetValidation({
                   {
                     id: "session",
                     header: "#",
-                    cell: (s) => s.session ?? "",
+                    cell: (s) => (s.isTotal ? "" : (s.session ?? "")),
                   },
                   {
                     id: "kind",
                     header: t("Run"),
-                    cell: (s) => sessionKindText(s.kind, t),
+                    cell: (s) =>
+                      s.isTotal ? (
+                        <Box fontWeight="bold">{t("Total")}</Box>
+                      ) : (
+                        sessionKindText(s.kind, t)
+                      ),
                   },
                   {
                     id: "status",
                     header: t("Status"),
                     cell: (s) => {
+                      if (s.isTotal) return "";
                       const st = s.status ?? "done";
                       return (
                         <StatusIndicator type={SESSION_STATUS_TYPE[st]}>
@@ -1142,35 +1173,55 @@ export function GoldSetValidation({
                     id: "started",
                     header: t("Started"),
                     cell: (s) =>
-                      s.startedAt
-                        ? new Date(s.startedAt).toLocaleTimeString()
-                        : "–",
+                      s.isTotal
+                        ? ""
+                        : s.startedAt
+                          ? new Date(s.startedAt).toLocaleTimeString()
+                          : "–",
                   },
                   {
                     id: "duration",
                     header: t("Duration"),
-                    cell: (s) => formatDuration(sessionSeconds(s, Date.now())),
+                    cell: (s) =>
+                      s.isTotal ? (
+                        <Box fontWeight="bold">
+                          {formatDuration(
+                            sessionTotals(job.sessions ?? [], Date.now())
+                              .seconds,
+                          )}
+                        </Box>
+                      ) : (
+                        formatDuration(sessionSeconds(s, Date.now()))
+                      ),
                   },
                   {
                     id: "cost",
                     header: t("Cost"),
-                    cell: (s) =>
-                      s.credits == null
-                        ? "–"
-                        : t("{credits} credits ({cost})", {
-                            credits: s.credits.toFixed(2),
-                            cost: creditsCostText(s.credits),
-                          }),
+                    cell: (s) => {
+                      const credits = s.isTotal
+                        ? sessionTotals(job.sessions ?? [], Date.now()).credits
+                        : s.credits;
+                      if (credits == null) return "–";
+                      const text = t("{credits} credits ({cost})", {
+                        credits: credits.toFixed(2),
+                        cost: creditsCostText(credits),
+                      });
+                      return s.isTotal ? (
+                        <Box fontWeight="bold">{text}</Box>
+                      ) : (
+                        text
+                      );
+                    },
                   },
                   {
                     id: "train",
                     header: t("Train passed"),
-                    cell: (s) => s.trainPassed ?? "–",
+                    cell: (s) => (s.isTotal ? "" : (s.trainPassed ?? "–")),
                   },
                   {
                     id: "holdout",
                     header: t("Holdout passed"),
-                    cell: (s) => s.holdoutPassed ?? "–",
+                    cell: (s) => (s.isTotal ? "" : (s.holdoutPassed ?? "–")),
                   },
                   {
                     id: "summary",

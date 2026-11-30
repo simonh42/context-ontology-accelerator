@@ -19,6 +19,8 @@ import {
   sessionStatusText,
   passCount,
   creditsCostText,
+  sessionRows,
+  sessionTotals,
   questionsSummary,
 } from "./GoldSetValidation";
 
@@ -222,7 +224,9 @@ describe("kiro-cli run rows", () => {
     expect(await screen.findByText("kiro-cli runs")).toBeTruthy();
     expect(screen.getByText("80/90 questions pass")).toBeTruthy();
     expect(screen.getByText("Cost")).toBeTruthy();
-    expect(screen.getByText("1.23 credits ($0.05)")).toBeTruthy();
+    // The run's row and the Total row (only one run has a cost so far).
+    expect(screen.getAllByText("1.23 credits ($0.05)")).toHaveLength(2);
+    expect(screen.getByText("Total")).toBeTruthy();
     expect(screen.getByText("Resumed with feedback")).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
   });
@@ -234,6 +238,23 @@ describe("creditsCostText", () => {
     expect(creditsCostText(1.234)).toBe("$0.05");
     expect(creditsCostText(0.06)).toBe("<$0.01");
     expect(creditsCostText(0)).toBe("$0.00");
+  });
+});
+
+describe("sessionTotals", () => {
+  it("adds up time and credits, and a Total row follows the runs", () => {
+    const runs = [
+      { session: 1, seconds: 60, credits: 1.5 },
+      { session: 2, seconds: 30, credits: 0.25 },
+      { session: 3, status: "running" as const },
+    ];
+    expect(sessionTotals(runs, 0)).toEqual({ seconds: 90, credits: 1.75 });
+    expect(sessionTotals([{ session: 1 }], 0)).toEqual({
+      seconds: undefined,
+      credits: undefined,
+    });
+    expect(sessionRows(runs).at(-1)).toEqual({ isTotal: true });
+    expect(sessionRows([])).toEqual([]);
   });
 });
 
