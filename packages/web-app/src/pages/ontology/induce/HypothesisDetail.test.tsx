@@ -7,6 +7,7 @@ import {
   citedSourceKinds,
   HypothesisNote,
   notePreview,
+  stripNoteHeading,
 } from "./HypothesisDetail";
 
 const NOTE =
@@ -21,6 +22,18 @@ describe("notePreview", () => {
     expect(cut.endsWith("…")).toBe(true);
     expect(cut.length).toBeLessThanOrEqual(41);
     expect(NOTE.startsWith(cut.slice(0, -1))).toBe(true);
+  });
+});
+
+describe("stripNoteHeading", () => {
+  it("removes the agent's own hypothesis number and keeps the rest", () => {
+    expect(
+      stripNoteHeading("# Hypothesis H1 (full rewrite) The warehouse"),
+    ).toBe("(full rewrite) The warehouse");
+    expect(stripNoteHeading("# Hypotheses H12: fct is a table")).toBe(
+      "fct is a table",
+    );
+    expect(stripNoteHeading("fct is a table")).toBe("fct is a table");
   });
 });
 
@@ -58,7 +71,7 @@ describe("HypothesisNote", () => {
     expect(screen.queryByText("Hypothesis H1")).toBeNull();
     fireEvent.click(screen.getByText("[see more]"));
     expect(screen.getByText("Hypothesis H1")).toBeTruthy();
-    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(screen.getByText(stripNoteHeading(NOTE))).toBeTruthy();
     expect(screen.getByText(/is a SELECT the agent ran/)).toBeTruthy();
     expect(screen.getByText(/FctLnzo5, fct_lnzo5_cpv/)).toBeTruthy();
     expect(screen.getByText(/and 3 more/)).toBeTruthy();

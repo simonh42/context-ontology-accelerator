@@ -159,7 +159,8 @@ Assume you know nothing about which table holds which concept. Work like this:
    - write it into `ontology.ttl` (descriptions, code meanings with
      `<{vocab_uri}distinctValues>`, an object property for a join), with citations;
    - describe it in one or two sentences in `hypothesis.md`: what you believe and which
-     questions it should fix;
+     questions it should fix. Do not number or title it (no "# Hypothesis H1"); the
+     harness numbers each try;
    - run `{checker_cmd} propose`. It checks citations and leaks (INVALID means fix it and
      propose again), records the candidate, and resets `ontology.ttl` and `r2rml.ttl` to
      the current ontology, so the next candidate starts from the same base.

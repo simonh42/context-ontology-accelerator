@@ -14,6 +14,15 @@ import { CitedText } from "./citations";
 /** How much of a note the table shows before "[see more]". */
 export const NOTE_PREVIEW_CHARS = 160;
 
+/**
+ * The note without a leading "# Hypothesis H1" heading. The agent numbers its
+ * own notes and its count can differ from the harness's id, so the id shown
+ * beside the note is the only one.
+ */
+export function stripNoteHeading(note: string): string {
+  return note.replace(/^\s*#*\s*Hypothes[ie]s?\s+H\d+\s*[:\-–]?\s*/i, "");
+}
+
 /** The start of a note, cut at a word boundary, with an ellipsis when cut. */
 export function notePreview(note: string, max = NOTE_PREVIEW_CHARS): string {
   if (note.length <= max) return note;
@@ -41,7 +50,7 @@ export function HypothesisNote({
 }) {
   const { t } = useAppI18n();
   const [open, setOpen] = useState(false);
-  const note = hypothesis.note ?? "";
+  const note = stripNoteHeading(hypothesis.note ?? "");
   return (
     <>
       {note ? notePreview(note) : "–"}{" "}
@@ -112,7 +121,7 @@ export function HypothesisDetailModal({
           <Box variant="p">
             <span style={{ whiteSpace: "pre-wrap" }}>
               {h.note ? (
-                <CitedText text={h.note} />
+                <CitedText text={stripNoteHeading(h.note)} />
               ) : (
                 t("The agent wrote no note for this hypothesis.")
               )}
