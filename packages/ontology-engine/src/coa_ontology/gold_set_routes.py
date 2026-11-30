@@ -251,6 +251,7 @@ def job_view(job: dict[str, Any], namespace: str) -> dict[str, Any]:
                     "trainPassed": _int(s.get("train_passed")),
                     "holdoutPassed": _int(s.get("holdout_passed")),
                     "seconds": _int(s.get("seconds")),
+                    "credits": None if s.get("millicredits") is None else int(s["millicredits"]) / 1000,
                 }
             )
             for s in job.get("sessions") or []

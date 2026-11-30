@@ -18,6 +18,7 @@ import {
   sessionSeconds,
   sessionStatusText,
   passCount,
+  creditsCostText,
   questionsSummary,
 } from "./GoldSetValidation";
 
@@ -204,6 +205,7 @@ describe("kiro-cli run rows", () => {
           kind: "start",
           status: "done",
           seconds: 61,
+          credits: 1.234,
           summary: "80/90 questions pass",
           trainPassed: 80,
           holdoutPassed: 8,
@@ -219,8 +221,19 @@ describe("kiro-cli run rows", () => {
     renderPanel();
     expect(await screen.findByText("kiro-cli runs")).toBeTruthy();
     expect(screen.getByText("80/90 questions pass")).toBeTruthy();
+    expect(screen.getByText("Cost")).toBeTruthy();
+    expect(screen.getByText("1.23 credits ($0.05)")).toBeTruthy();
     expect(screen.getByText("Resumed with feedback")).toBeTruthy();
     expect(screen.getByText("Running")).toBeTruthy();
+  });
+});
+
+describe("creditsCostText", () => {
+  it("prices credits at $0.04 and never shows a used run as free", () => {
+    expect(creditsCostText(10)).toBe("$0.40");
+    expect(creditsCostText(1.234)).toBe("$0.05");
+    expect(creditsCostText(0.06)).toBe("<$0.01");
+    expect(creditsCostText(0)).toBe("$0.00");
   });
 });
 

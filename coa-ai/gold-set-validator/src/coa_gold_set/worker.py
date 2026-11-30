@@ -170,6 +170,7 @@ def _session_rows(sessions: list[dict[str, Any]]) -> list[dict[str, Any]]:
             "started_at": s.get("started_at"),
             "rc": s.get("rc"),
             "seconds": s.get("seconds"),
+            "millicredits": s.get("millicredits"),
             "summary": s.get("summary"),
             "train_passed": len(s["train_passed"]) if finished else None,
             "holdout_passed": len(s["holdout_passed"]) if finished else None,

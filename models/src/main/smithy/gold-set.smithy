@@ -344,6 +344,10 @@ structure GoldSetSession {
 
     /// Run duration in seconds (kiro-cli only, not the check after it).
     seconds: Integer
+
+    /// What kiro-cli cost in this run, in credits (as kiro-cli metered it; absent
+    /// for a run that reported no usage).
+    credits: Double
 }
 
 /// The sessions of a gold set job.

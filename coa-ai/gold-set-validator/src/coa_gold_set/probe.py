@@ -187,7 +187,11 @@ def score_probe(reply: dict[str, Any], mapping: dict[str, Any], keywords: list[s
 
 def ask_model(schema: str, *, model_id: str = DEFAULT_MODEL, region: str = "us-east-1") -> tuple[dict[str, Any], str]:
     """Send the probe to a Bedrock model; return the parsed reply and the raw text."""
-    client = boto3.Session().client("bedrock-runtime", region_name=region)
+    from botocore.config import Config
+
+    client = boto3.Session().client(
+        "bedrock-runtime", region_name=region, config=Config(read_timeout=600, retries={"max_attempts": 2})
+    )
     response = client.converse(
         modelId=model_id,
         messages=[{"role": "user", "content": [{"text": PROMPT.format(schema=schema)}]}],

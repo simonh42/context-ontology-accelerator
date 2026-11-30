@@ -989,6 +989,8 @@ export interface GoldSetSession {
   trainPassed?: number;
   holdoutPassed?: number;
   seconds?: number;
+  /** What kiro-cli cost in this run, in credits; set once the run ends. */
+  credits?: number;
 }
 
 /** `kept`, `rolled back` or `invalid` (left for the agent to fix). */

@@ -115,6 +115,23 @@ def _transcript_line(line: str) -> str | None:
     return None
 
 
+def metered_credits(line: str) -> float:
+    """The credits kiro-cli metered in one stream-json event (0 when it carries none)."""
+    try:
+        event = json.loads(line)
+    except json.JSONDecodeError:
+        return 0.0
+    data = event.get("data") if isinstance(event, dict) and event.get("type") == "metadata" else None
+    usage = data.get("meteringUsage") if isinstance(data, dict) else None
+    if not isinstance(usage, list):
+        return 0.0
+    return sum(
+        float(u["value"])
+        for u in usage
+        if isinstance(u, dict) and u.get("unit") == "credit" and isinstance(u.get("value"), int | float)
+    )
+
+
 def run_session(
     workspace: Path,
     message: str,
@@ -125,8 +142,14 @@ def run_session(
     transcript: Path,
     env: dict[str, str],
     model: str | None = None,
+    credits: list[float] | None = None,
 ) -> int:
-    """Run kiro-cli until it exits, times out or goes silent; returns its exit code."""
+    """Run kiro-cli until it exits, times out or goes silent; returns its exit code.
+
+    When ``credits`` is given, the credits kiro-cli meters are added to its single item.
+    """
+    if credits is not None and not credits:
+        credits.append(0.0)
     cmd = kiro_command(message, resume=resume, model=model)
     last_output = [time.monotonic()]
     with transcript.open("a", encoding="utf-8") as log:
@@ -148,6 +171,8 @@ def run_session(
             assert proc.stdout is not None
             for line in proc.stdout:
                 last_output[0] = time.monotonic()
+                if credits is not None:
+                    credits[0] += metered_credits(line)
                 text = _transcript_line(line)
                 if text:
                     log.write(text)

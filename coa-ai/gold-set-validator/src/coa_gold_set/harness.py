@@ -373,6 +373,7 @@ class Harness:
             sessions.append(row)
             hyp.set_session(self.harness_dir, row["session"])
             self._progress("agent working", best=best[0], sessions=sessions)
+            credits = [0.0]
             rc = kiro.run_session(
                 self.workspace,
                 message,
@@ -382,8 +383,15 @@ class Harness:
                 transcript=transcript,
                 env=env,
                 model=self.kiro_model,
+                credits=credits,
             )
-            row.update(status="checking", rc=rc, seconds=round(time.monotonic() - started))
+            # Whole thousandths of a credit: the job row holds integers, not floats.
+            row.update(
+                status="checking",
+                rc=rc,
+                seconds=round(time.monotonic() - started),
+                millicredits=round(credits[0] * 1000),
+            )
             self._progress("checking the agent's changes", best=best[0], sessions=sessions)
             # Only what `try` kept counts: an edit the agent never tested is not a result.
             onto, r2rml = hyp.accepted(self.harness_dir)

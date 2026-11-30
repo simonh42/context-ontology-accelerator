@@ -105,6 +105,15 @@ export function sessionKindText(
   return "–";
 }
 
+/** What one Kiro credit costs when bought as an add-on (the published price). */
+export const USD_PER_CREDIT = 0.04;
+
+/** The dollar cost of some credits, "$0.05"; "<$0.01" when it rounds to nothing. */
+export function creditsCostText(credits: number): string {
+  const usd = credits * USD_PER_CREDIT;
+  return usd > 0 && usd < 0.005 ? "<$0.01" : `$${usd.toFixed(2)}`;
+}
+
 /** A run's duration: final once it ended, live (from `startedAt`) while kiro-cli runs. */
 export function sessionSeconds(
   s: GoldSetSession,
@@ -417,7 +426,7 @@ export function GoldSetHypotheses({
             id: "changed",
             width: 220,
             minWidth: 60,
-            header: t("Changed"),
+            header: t("Ontology changes"),
             cell: (h) =>
               h.changed?.length
                 ? `${h.changed.join(", ")}${
@@ -1141,6 +1150,17 @@ export function GoldSetValidation({
                     id: "duration",
                     header: t("Duration"),
                     cell: (s) => formatDuration(sessionSeconds(s, Date.now())),
+                  },
+                  {
+                    id: "cost",
+                    header: t("Cost"),
+                    cell: (s) =>
+                      s.credits == null
+                        ? "–"
+                        : t("{credits} credits ({cost})", {
+                            credits: s.credits.toFixed(2),
+                            cost: creditsCostText(s.credits),
+                          }),
                   },
                   {
                     id: "train",
