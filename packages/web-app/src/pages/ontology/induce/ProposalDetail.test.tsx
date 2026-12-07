@@ -42,11 +42,15 @@ describe("isProposalAcceptInProgress — gates Accept + the detail-page poll", (
 });
 
 describe("proposalBlocksNewInduction — the Start-induction lock", () => {
-  it("blocks on unreviewed work, including accept_failed", () => {
-    // accept_failed must block: the backend lock (induce_catalog.py) 409s on it,
-    // so leaving it out enables a button whose request always fails.
-    for (const s of ["inducing", "pending", "updated", "accept_failed"]) {
-      expect(proposalBlocksNewInduction(s)).toBe(true);
+  it("blocks while an induction is still running", () => {
+    expect(proposalBlocksNewInduction("inducing")).toBe(true);
+  });
+
+  it("does not block on unreviewed proposals, including accept_failed", () => {
+    // A namespace can hold several; the backend only refuses to accept them
+    // at the same time (proposals.accept_proposal), not to induce another.
+    for (const s of ["pending", "updated", "accept_failed"]) {
+      expect(proposalBlocksNewInduction(s)).toBe(false);
     }
   });
 

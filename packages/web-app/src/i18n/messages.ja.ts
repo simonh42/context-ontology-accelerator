@@ -1139,13 +1139,13 @@ export const MESSAGES_JA = {
   "Failed to load foundational ontologies":
     "基盤オントロジーを読み込めませんでした",
   "Induction failed": "誘導に失敗しました",
-  "An induction is already in progress or a proposal is awaiting review for this namespace. Finish reviewing it before starting a new one.":
-    "この名前空間では誘導を実行中か、提案がレビュー待ちです。新しい誘導を開始する前にレビューを完了してください。",
+  "An induction or a proposal accept is already in progress for this namespace. Wait for it to finish before starting a new one.":
+    "この名前空間では誘導または提案の承認を実行中です。新しい誘導を開始する前に完了するまでお待ちください。",
   "Induce an ontology from your approved sources, review the proposal, then accept it to publish.":
     "承認済みのデータソースからオントロジーを誘導し、提案をレビューして承認すると公開されます。",
   "Open Explorer": "エクスプローラーを開く",
-  "An induction is already in progress or a proposal is awaiting review. Finish reviewing it before starting a new one.":
-    "誘導を実行中か、提案がレビュー待ちです。新しい誘導を開始する前にレビューを完了してください。",
+  "An induction or a proposal accept is already in progress. Wait for it to finish before starting a new one.":
+    "誘導または提案の承認を実行中です。新しい誘導を開始する前に完了するまでお待ちください。",
   "Start induction": "誘導を開始",
   "Induction in progress": "誘導を実行中",
   "You'll be redirected to the new proposal as soon as it's ready.":

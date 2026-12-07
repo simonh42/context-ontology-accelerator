@@ -79,9 +79,9 @@ def start_induction(body: UnstructuredInductionRequest, request: Request, namesp
 
     ``namespace`` comes from the ``?namespace=`` query param, never the body
     and never defaulted, so a caller cannot pass a namespace other than the one
-    their token authorized. One in-flight unstructured proposal per namespace
-    (``PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION``, scoped to
-    ``source_type="UNSTRUCTURED"``). Returns 202; clients poll
+    their token authorized. A new run waits while an unstructured proposal is being
+    accepted (``PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION``, scoped to
+    ``source_type="UNSTRUCTURED"``); unreviewed ones do not block it. Returns 202; clients poll
     ``GET /jobs/{job_id}``. The namespace language comes from the namespace
     item, never the request.
     """
@@ -141,8 +141,8 @@ def start_unstructured_job(
                 409,
                 {
                     "message": (
-                        "An unstructured proposal is already in flight for this namespace. "
-                        "Accept or reject it before starting a new induction."
+                        "An unstructured proposal is being accepted in this namespace. "
+                        "Wait for it to finish before starting a new induction."
                     ),
                     "proposal_id": pending[0]["proposal_id"],
                 },

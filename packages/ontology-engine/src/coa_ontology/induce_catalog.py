@@ -1181,8 +1181,8 @@ def start_induction(body: WorkbenchInductionRequest, request: Request, namespace
 
     Dispatches to the unstructured pipeline when the strategy is
     ``unstructured_lexical_graph``; otherwise enforces one in-flight structured
-    induction per namespace (a pending/updated proposal or the acquired lock
-    blocks a second run), then writes a proposal stub and job record and spawns
+    induction per namespace (a proposal being accepted or the acquired lock
+    blocks a second run; unreviewed proposals do not), then writes a proposal stub and job record and spawns
     the worker thread.
 
     Args:
@@ -1296,10 +1296,11 @@ def start_induction(body: WorkbenchInductionRequest, request: Request, namespace
             namespace_language=namespace_language,
         )
 
-    # One in-flight induction per namespace, in two layers:
-    #  1. block-until-reviewed: a STRUCTURED proposal in
-    #     PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION (unreviewed or mid-accept)
-    #     blocks a new run;
+    # One running induction per namespace, in two layers:
+    #  1. a STRUCTURED proposal in PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION (an
+    #     accept actively merging) blocks a new run. Unreviewed proposals do not:
+    #     a namespace can hold several, and accept_proposal merges them one at a
+    #     time and refuses one that an earlier accept has made stale;
     #  2. in-flight lock (acquire_induction_lock) blocks a second trigger while a
     #     run executes, when no proposal row exists yet.
     # Layer 1 is checked after the lock is acquired: the worker writes its
@@ -1340,7 +1341,8 @@ def start_induction(body: WorkbenchInductionRequest, request: Request, namespace
                 409,
                 {
                     "message": (
-                        "An in-flight proposal already exists. Accept or reject it before starting a new induction job."
+                        "A proposal is being accepted in this namespace. "
+                        "Wait for it to finish before starting a new induction job."
                     ),
                     "proposal_id": pending[0]["proposal_id"],
                 },

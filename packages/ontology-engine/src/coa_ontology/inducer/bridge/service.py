@@ -975,7 +975,7 @@ def start_bridge_job(
     from fastapi import HTTPException
 
     from coa_ontology import dynamo_store
-    from coa_ontology.proposals import PROPOSAL_STATUS_EMBEDDINGS_SYNC, PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
+    from coa_ontology.proposals import PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
 
     if not dynamo_store.get_ontology_registry(namespace, ontology_id):
         raise HTTPException(404, f"Ontology '{ontology_id}' not found in namespace '{namespace}'")
@@ -987,25 +987,16 @@ def start_bridge_job(
             409, {"message": "An induction is already in progress for this namespace.", "job_id": e.job_id}
         ) from e
     try:
-        for status in ("accepting", PROPOSAL_STATUS_EMBEDDINGS_SYNC):
+        # A bridge is planned from the ontology as it stands, so it waits for an accept
+        # that is merging into it. Unreviewed proposals do not block it: accepting one
+        # of them first makes the other stale, and accept_proposal refuses a stale one.
+        # Checked after the lock is held, as the table induction does, so the read is
+        # authoritative.
+        for status in PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION:
             busy = dynamo_store.list_proposals(namespace=namespace, status=status)
             if busy:
                 raise HTTPException(
                     409, {"message": "A proposal accept is in progress.", "proposal_id": busy[0].get("proposal_id")}
-                )
-        # Like a table induction, wait for an unreviewed structured proposal (a table
-        # re-induction, or an earlier bridge proposal): a bridge planned from the state
-        # before it would overwrite its changes when both are accepted. Checked after the
-        # lock is held, as the table induction does, so the read is authoritative.
-        for status in PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION:
-            pending = dynamo_store.list_proposals(namespace=namespace, status=status, source_type="STRUCTURED")
-            if pending:
-                raise HTTPException(
-                    409,
-                    {
-                        "message": "A proposal is awaiting review. Accept or reject it before bridging.",
-                        "proposal_id": pending[0].get("proposal_id"),
-                    },
                 )
         dynamo_store.put_job(
             job_id=job_id,
