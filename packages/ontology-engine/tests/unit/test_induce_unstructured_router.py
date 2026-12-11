@@ -134,14 +134,14 @@ class TestStartInduction:
         assert kwargs["request_body"]["graph_arn"] == _GRAPH_ARN
         assert kwargs["request_body"]["name"] == _NAME
 
-    def test_pending_unstructured_proposal_returns_409(self, client, mock_dynamo):
-        """A pending UNSTRUCTURED proposal blocks a new unstructured run.
+    def test_accepting_unstructured_proposal_returns_409(self, client, mock_dynamo):
+        """An UNSTRUCTURED proposal being accepted blocks a new unstructured run.
 
         The 409 body surfaces the offending ``proposal_id`` so the client
-        can route the user to the existing proposal's review page, and the
-        in-flight probe is scoped to ``source_type="UNSTRUCTURED"``.
+        can route the user to that proposal's page, and the probe is scoped to
+        ``source_type="UNSTRUCTURED"``.
         """
-        mock_dynamo.list_proposals.return_value = [{"proposal_id": "existing-unstr-prop-123", "namespace": _NS}]
+        mock_dynamo.list_proposals.return_value = [{"proposal_id": "merging-unstr-prop-123", "namespace": _NS}]
 
         with patch.object(induce_unstructured, "_run_unstructured_induction") as worker:
             response = client.post(
@@ -152,29 +152,27 @@ class TestStartInduction:
         assert response.status_code == 409
         # FastAPI wraps HTTPException dict bodies under "detail".
         detail = response.json()["detail"]
-        assert detail["proposal_id"] == "existing-unstr-prop-123"
+        assert detail["proposal_id"] == "merging-unstr-prop-123"
         assert "unstructured" in detail["message"].lower()
 
         first_call_kwargs = mock_dynamo.list_proposals.call_args_list[0].kwargs
         assert first_call_kwargs["namespace"] == _NS
-        assert first_call_kwargs["status"] == "pending"
+        assert first_call_kwargs["status"] == "accepting"
         assert first_call_kwargs["source_type"] == "UNSTRUCTURED"
 
         # No job persisted, no worker spawned.
         mock_dynamo.put_job.assert_not_called()
         worker.assert_not_called()
 
-    def test_updated_unstructured_proposal_returns_409(self, client, mock_dynamo):
-        """A proposal in ``status="updated"`` also blocks a new run.
+    @pytest.mark.parametrize("unreviewed_status", ["pending", "updated", "accept_failed"])
+    def test_unreviewed_unstructured_proposal_does_not_block(self, client, mock_dynamo, unreviewed_status):
+        """A namespace can hold several unreviewed proposals: they are merged one
+        at a time at accept, so they do not stop a new run."""
 
-        The router probes ``"pending"`` first then falls back to
-        ``"updated"`` — both are in-flight states, both scoped to
-        UNSTRUCTURED.
-        """
-        mock_dynamo.list_proposals.side_effect = [
-            [],  # pending probe — empty
-            [{"proposal_id": "updated-unstr-prop-456", "namespace": _NS}],  # updated
-        ]
+        def _list(namespace, status, source_type):
+            return [{"proposal_id": f"{status}-prop", "namespace": namespace}] if status == unreviewed_status else []
+
+        mock_dynamo.list_proposals.side_effect = _list
 
         with patch.object(induce_unstructured, "_run_unstructured_induction") as worker:
             response = client.post(
@@ -182,23 +180,14 @@ class TestStartInduction:
                 json=_valid_request_body(),
             )
 
-        assert response.status_code == 409
-        assert response.json()["detail"]["proposal_id"] == "updated-unstr-prop-456"
+        assert response.status_code == 202, response.text
+        worker.assert_called_once()
 
-        assert mock_dynamo.list_proposals.call_count == 2
-        statuses = [c.kwargs["status"] for c in mock_dynamo.list_proposals.call_args_list]
-        assert statuses == ["pending", "updated"]
-        for c in mock_dynamo.list_proposals.call_args_list:
-            assert c.kwargs["source_type"] == "UNSTRUCTURED"
-
-        worker.assert_not_called()
-
-    @pytest.mark.parametrize("blocking_status", ["accept_failed", "accepting", "embeddings_sync"])
+    @pytest.mark.parametrize("blocking_status", ["accepting", "embeddings_sync"])
     def test_accept_state_unstructured_proposal_returns_409(self, client, mock_dynamo, blocking_status):
-        """An unstructured proposal whose accept failed or is still merging
-        blocks a new run, same as on the structured side. Unstructured
-        proposals share the accept pipeline, so without these states a new
-        induction could start mid-merge or right after a failed accept."""
+        """An unstructured proposal that is still merging blocks a new run, same
+        as on the structured side. Unstructured proposals share the accept
+        pipeline, so without these states a new induction could start mid-merge."""
         from coa_ontology.proposals import PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
 
         assert blocking_status in PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION

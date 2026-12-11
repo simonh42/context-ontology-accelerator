@@ -496,67 +496,82 @@ class TestInductionE2E:
         resp = http.get(f"/ontology/proposals/{proposal_id}")
         assert resp.json()["status"] == "rejected"
 
-    def test_inflight_proposal_blocks_new_induction(self, client):
+    def test_pending_proposal_does_not_block_new_induction(self, client):
+        """A namespace can hold several unreviewed proposals; they are merged one at
+        a time at accept (see test_accept_one_at_a_time.py)."""
         http, tmpdir, dynamo = client
 
         import time
 
-        # Start first induction
+        def _drain(job_id):
+            for _ in range(30):
+                resp = http.get(f"/induce/jobs/{job_id}?namespace=default")
+                if resp.json()["status"] in ("completed", "failed"):
+                    return resp.json()["status"]
+                time.sleep(0.5)
+            return "timeout"
+
         resp = http.post(
             "/induce/?namespace=default",
-            json={
-                "datasource_ids": ["ds-abc123"],
-                "ontology_uri_prefix": "https://test.com/ontology/first#",
-            },
+            json={"datasource_ids": ["ds-abc123"], "ontology_uri_prefix": "https://test.com/ontology/first#"},
         )
         assert resp.status_code == 202
-        job_id = resp.json()["job_id"]
+        assert _drain(resp.json()["job_id"]) == "completed"
 
-        # Wait for completion (creates a pending proposal)
+        # The first proposal is still pending, and a second induction starts anyway.
+        resp = http.post(
+            "/induce/?namespace=default",
+            json={"datasource_ids": ["ds-ice456"], "ontology_uri_prefix": "https://test.com/ontology/second#"},
+        )
+        assert resp.status_code == 202, resp.text
+        # Drain it before the fixture tears down tmpdir, or the still-running thread
+        # races TemporaryDirectory cleanup ("OSError: Directory not empty").
+        assert _drain(resp.json()["job_id"]) == "completed"
+
+        from coa_ontology import dynamo_store
+
+        assert len(dynamo_store.list_proposals(namespace="default", status="pending")) == 2
+
+    def test_accepting_proposal_blocks_new_induction(self, client):
+        http, tmpdir, dynamo = client
+        from coa_ontology import dynamo_store
+
+        resp = http.post(
+            "/induce/?namespace=default",
+            json={"datasource_ids": ["ds-abc123"], "ontology_uri_prefix": "https://test.com/ontology/first#"},
+        )
+        assert resp.status_code == 202
+        import time
+
         for _ in range(30):
-            resp = http.get(f"/induce/jobs/{job_id}?namespace=default")
-            if resp.json()["status"] == "completed":
+            if http.get(f"/induce/jobs/{resp.json()['job_id']}?namespace=default").json()["status"] == "completed":
                 break
             time.sleep(0.5)
 
-        # Attempt second induction — should be blocked
+        pending = dynamo_store.list_proposals(namespace="default", status="pending")
+        assert pending
+        proposal_id = pending[0]["proposal_id"]
+        dynamo_store.update_proposal(proposal_id, namespace="default", status="accepting")
+
         resp = http.post(
             "/induce/?namespace=default",
-            json={
-                "datasource_ids": ["ds-ice456"],
-                "ontology_uri_prefix": "https://test.com/ontology/second#",
-            },
+            json={"datasource_ids": ["ds-ice456"], "ontology_uri_prefix": "https://test.com/ontology/second#"},
         )
         assert resp.status_code == 409
         body = resp.json()["detail"]
-        assert "in-flight proposal" in body["message"]
-        assert "proposal_id" in body
+        assert "being accepted" in body["message"]
+        assert body["proposal_id"] == proposal_id
 
-        # Reject the pending proposal
-        proposal_id = body["proposal_id"]
-        resp = http.post(
-            "/ontology/proposals/reject",
-            json={"proposal_ids": [proposal_id], "reason": "clearing"},
-        )
-        assert resp.status_code == 200
-
-        # Now induction should succeed
+        # Once the accept is over (here: cancelled back to rejected) a new induction starts.
+        dynamo_store.update_proposal(proposal_id, namespace="default", status="rejected")
         resp = http.post(
             "/induce/?namespace=default",
-            json={
-                "datasource_ids": ["ds-ice456"],
-                "ontology_uri_prefix": "https://test.com/ontology/second#",
-            },
+            json={"datasource_ids": ["ds-ice456"], "ontology_uri_prefix": "https://test.com/ontology/second#"},
         )
         assert resp.status_code == 202
-
-        # Drain the background induction to completion before the fixture tears
-        # down tmpdir — otherwise the still-running thread races TemporaryDirectory
-        # cleanup ("OSError: Directory not empty").
         job_id = resp.json()["job_id"]
         for _ in range(30):
-            resp = http.get(f"/induce/jobs/{job_id}?namespace=default")
-            if resp.json()["status"] in ("completed", "failed"):
+            if http.get(f"/induce/jobs/{job_id}?namespace=default").json()["status"] in ("completed", "failed"):
                 break
             time.sleep(0.5)
 
@@ -699,19 +714,18 @@ class TestInductionInFlightVisibilityAndLock:
         )
 
     def test_proposal_written_just_before_lock_acquire_still_blocks(self, client):
-        """Check-then-act race: the running worker
-        writes its pending proposal and releases the lock in the gap between a
-        new trigger's proposal check and its lock acquire. The proposal check
-        must run UNDER the lock so this trigger 409s instead of starting a
-        duplicate run, and the lock it took must be released again."""
+        """Check-then-act race: an accept starts merging a proposal in the gap
+        between a new trigger's proposal check and its lock acquire. The proposal
+        check must run UNDER the lock so this trigger 409s instead of planning
+        from a half-merged ontology, and the lock it took must be released again."""
         http, tmpdir, dynamo = client
         import coa_ontology.dynamo_store as ds
 
         real_acquire = ds.acquire_induction_lock
 
         def _acquire_after_worker_finished(namespace, job_id):
-            # The previous run's worker lands its pending proposal (and has
-            # released the lock) right before this trigger acquires it.
+            # A proposal starts being accepted right before this trigger
+            # acquires the lock.
             ds.create_proposal(
                 proposal_id="prev-run",
                 job_id="prev-run",
@@ -722,6 +736,7 @@ class TestInductionInFlightVisibilityAndLock:
                 r2rml_turtle="",
                 source_type="STRUCTURED",
             )
+            ds.update_proposal("prev-run", namespace=namespace, status="accepting")
             real_acquire(namespace, job_id)
 
         with (
@@ -740,7 +755,7 @@ class TestInductionInFlightVisibilityAndLock:
         assert resp.json()["detail"]["proposal_id"] == "prev-run"
         thread.assert_not_called()
         assert ("default#INDUCTIONLOCK", "STATUS") not in dynamo, (
-            "induction lock leaked: the block-until-reviewed 409 must release it"
+            "induction lock leaked: the accept-in-progress 409 must release it"
         )
 
 

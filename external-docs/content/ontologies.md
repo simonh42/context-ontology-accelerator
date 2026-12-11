@@ -79,12 +79,30 @@ Things to know:
   [Which Tier-3 path consults the published ontology?](serve.md#which-tier-3-path-consults-the-published-ontology).
 - **Flat class model.** Induced classes are not arranged into a hierarchy;
   parent classes come only from grounding against a loaded ontology.
-- **One run at a time.** A pending unstructured proposal does not block a
-  structured induction, and vice versa, but only one induction can run in a
-  namespace at a time; a second request returns `409` until the first
-  finishes.
+- **One run at a time.** Only one induction can run in a namespace at a time;
+  a second request returns `409` until the first finishes. A proposal that is
+  waiting for review does not block a new run, whether it is structured or
+  unstructured (see [Several pending proposals](#several-pending-proposals)).
 
 Review, edit and accept the proposal the same way as a structured one.
+
+#### Several pending proposals
+
+A namespace can hold any number of proposals waiting for review, so you can
+induce again, or run a different strategy, without accepting or rejecting the
+earlier proposals first. Proposals are merged one at a time:
+
+- **One accept at a time.** While one proposal is being accepted, a new induction
+  and the accept of any other proposal return `409`. A proposal whose accept
+  failed also blocks the others. Re-accept it, or cancel it, first.
+- **Stale proposals are refused.** A proposal is planned from the ontology as it
+  stood when it was created. If another proposal was accepted after that, and
+  covers the same sources (a bridge run covers every source), accepting the older
+  one would overwrite the newer change, so it returns `409`. Cancel it and run a
+  new induction. Proposals for different sources, and document proposals next to
+  table proposals, do not make each other stale.
+- **Racing accepts.** If two accepts start at the same moment, both are turned
+  back with `409`. Retry one of them.
 
 #### Grounding
 

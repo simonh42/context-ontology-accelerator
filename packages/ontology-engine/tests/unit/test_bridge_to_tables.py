@@ -1241,37 +1241,17 @@ class TestBridgeJob:
         put_job.assert_not_called()
 
     @pytest.mark.parametrize("status", ["pending", "updated", "accept_failed"])
-    def test_unreviewed_structured_proposal_is_409(self, status):
-        # A bridge planned before a pending table re-induction (or an earlier bridge
-        # proposal) would overwrite it on accept, so it waits like a table induction does.
-        from coa_ontology import dynamo_store as ds
-        from coa_ontology.inducer.bridge.service import start_bridge_job
-        from fastapi import HTTPException
-
-        def listed(namespace, status=None, source_type=None):
-            return [{"proposal_id": "p-tables"}] if (status, source_type) == (want, "STRUCTURED") else []
-
-        want = status
-        with (
-            patch.object(ds, "get_ontology_registry", return_value={"ontology_id": "o"}),
-            patch.object(ds, "acquire_induction_lock"),
-            patch.object(ds, "release_induction_lock") as release,
-            patch.object(ds, "list_proposals", side_effect=listed),
-            patch.object(ds, "put_job") as put_job,
-            pytest.raises(HTTPException) as err,
-        ):
-            start_bridge_job("ns", "o", BridgeOptions(), {})
-        assert err.value.status_code == 409 and err.value.detail["proposal_id"] == "p-tables"
-        release.assert_called_once()
-        put_job.assert_not_called()
-
-    def test_pending_document_proposal_does_not_block(self):
+    def test_unreviewed_proposals_do_not_block(self, status):
+        # A namespace can hold several unreviewed proposals. A bridge planned before a
+        # table re-induction is accepted becomes stale, and accept_proposal then
+        # refuses it (see test_accept_one_at_a_time.py); starting it is allowed.
         from coa_ontology import dynamo_store as ds
         from coa_ontology.inducer.bridge import service
 
         def listed(namespace, status=None, source_type=None):
-            return [{"proposal_id": "p-docs"}] if status == "pending" and source_type in (None, "UNSTRUCTURED") else []
+            return [{"proposal_id": "p-other"}] if status == want else []
 
+        want = status
         with (
             patch.object(ds, "get_ontology_registry", return_value={"ontology_id": "o"}),
             patch.object(ds, "acquire_induction_lock"),

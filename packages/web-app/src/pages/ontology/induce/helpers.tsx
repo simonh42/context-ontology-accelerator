@@ -157,25 +157,17 @@ export async function resolveConstraintConfig(
  * Does this proposal block starting a NEW induction for its ontology?
  *
  * Must match the backend guard (``PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION`` in
- * proposals.py) or the button stays enabled and the request 409s. Two kinds of
- * "not finished with this one":
+ * proposals.py) or the button stays enabled and the request 409s. A namespace can
+ * hold any number of unreviewed proposals (``pending`` / ``updated`` /
+ * ``accept_failed``), so those do not block. Two things do:
  *
- *   - unreviewed work: ``inducing`` (still being produced), ``pending`` /
- *     ``updated`` / ``accept_failed`` (awaiting review). ``accept_failed`` counts
- *     because before that state existed a failed accept rolled back to
- *     ``pending``, which blocked.
+ *   - an induction still running: ``inducing``.
  *   - an accept actively merging: ``accepting`` / ``embeddings_sync``. The
  *     backend's induction lock only spans an INDUCTION, so without these a new
- *     induction can start mid-merge and leave two competing proposals.
+ *     induction can start mid-merge and plan from a half-merged ontology.
  */
 export const PROPOSAL_BLOCKS_NEW_INDUCTION_STATUSES: ReadonlySet<string> =
-  new Set([
-    ProposalStatus.INDUCING,
-    ProposalStatus.PENDING,
-    ProposalStatus.UPDATED,
-    ProposalStatus.ACCEPT_FAILED,
-    ...PROPOSAL_IN_PROGRESS_STATUSES,
-  ]);
+  new Set([ProposalStatus.INDUCING, ...PROPOSAL_IN_PROGRESS_STATUSES]);
 
 export function proposalBlocksNewInduction(status: string): boolean {
   return PROPOSAL_BLOCKS_NEW_INDUCTION_STATUSES.has(status);

@@ -96,21 +96,68 @@ _ACCEPT_IN_PROGRESS_STATUSES = (
     PROPOSAL_STATUS_EMBEDDINGS_SYNC,
 )
 
-# Statuses that block starting a NEW induction in the namespace (see the
-# in-flight guard in induce_catalog). Two kinds of "not finished with this one":
-#
-#   - unreviewed work: ``pending`` / ``updated`` / ``accept_failed`` (a user whose
-#     accept broke is the one most likely to start another induction).
-#   - an accept actively merging: ``accepting`` / ``embeddings_sync``. The
-#     induction lock (acquire_induction_lock) is only held for the duration of an
-#     INDUCTION, so without these a new induction can start while a worker is
-#     mid-merge, leaving two competing structured proposals in the namespace.
-PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION = (
-    ProposalStatus.PENDING.value,
-    ProposalStatus.UPDATED.value,
-    PROPOSAL_STATUS_ACCEPT_FAILED,
-    *_ACCEPT_IN_PROGRESS_STATUSES,
-)
+# A namespace can hold any number of unreviewed proposals (``pending`` /
+# ``updated``), so these do not stop a new induction. What does: an accept actively
+# merging (``accepting`` / ``embeddings_sync``). The induction lock
+# (acquire_induction_lock) is only held for the duration of an INDUCTION, and a
+# run started mid-merge would plan from a half-merged ontology.
+PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION = _ACCEPT_IN_PROGRESS_STATUSES
+
+# Statuses of ANOTHER proposal that stop this one being accepted: one accept at a
+# time per namespace. ``accept_failed`` counts because the failed attempt may have
+# written part of its merge; it must be re-accepted (which converges) or cancelled
+# before a different proposal is merged on top of it.
+PROPOSAL_STATUSES_BLOCKING_NEW_ACCEPT = (*_ACCEPT_IN_PROGRESS_STATUSES, PROPOSAL_STATUS_ACCEPT_FAILED)
+
+_UNSTRUCTURED = "UNSTRUCTURED"
+
+
+def _datasource_ids(item: dict) -> set[str]:
+    return {str(d) for d in ((item.get("metadata") or {}).get("datasource_ids") or [])}
+
+
+def _touch_same_content(a: dict, b: dict) -> bool:
+    """Could accepting ``a`` and ``b`` change the same part of the ontology?
+
+    Document (unstructured) proposals and table proposals write different classes, so
+    they never conflict with each other. Two table-side proposals conflict when their
+    sources overlap, and a proposal that names no sources (a bridge run, which works on
+    the whole ontology) is taken to overlap with every other table-side proposal.
+    """
+    if (a.get("source_type") == _UNSTRUCTURED) != (b.get("source_type") == _UNSTRUCTURED):
+        return False
+    if a.get("source_type") == _UNSTRUCTURED:
+        return True
+    ids_a, ids_b = _datasource_ids(a), _datasource_ids(b)
+    return not ids_a or not ids_b or bool(ids_a & ids_b)
+
+
+def _competing_accept(namespace: str, proposal_id: str, statuses: tuple[str, ...]) -> dict | None:
+    """Another proposal in ``namespace`` whose status is in ``statuses``, or ``None``."""
+    for status in statuses:
+        for other in dynamo_store.list_proposals(namespace=namespace, status=status, limit=None):
+            if other.get("status") == status and other.get("proposal_id") != proposal_id:
+                return other
+    return None
+
+
+def _accepted_since_created(namespace: str, proposal_id: str, item: dict) -> dict | None:
+    """An accepted proposal that merged after ``item`` was made and touches the same content.
+
+    ``item`` was planned from the ontology as it stood when it was created, so accepting
+    it now would overwrite that merge. An accepted proposal's ``updated_at`` is when its
+    accept finished (nothing writes to it afterwards).
+    """
+    created = str(item.get("created_at") or "")
+    if not created:
+        return None
+    for other in dynamo_store.list_proposals(namespace=namespace, status=ProposalStatus.ACCEPTED.value, limit=None):
+        if other.get("status") != ProposalStatus.ACCEPTED.value or other.get("proposal_id") == proposal_id:
+            continue
+        if str(other.get("updated_at") or "") > created and _touch_same_content(item, other):
+            return other
+    return None
+
 
 # Per-step auto-retry policy for the accept pipeline. A transient step error
 # (AOSS 5xx, Neptune/Bedrock blip, timeout) is retried up to
@@ -1674,6 +1721,7 @@ def accept_proposal(
         raise HTTPException(409, "Cannot accept a rejected proposal")
     if status in _ACCEPT_IN_PROGRESS_STATUSES:
         raise HTTPException(409, "Accept already in progress for this proposal")
+
     # ``accept_failed`` falls through to the accept path below — it is
     # re-acceptable, same as pending/updated; it re-executes every step from ``ingest``.
 
@@ -1743,6 +1791,24 @@ def accept_proposal(
                 ),
             )
 
+    # Several proposals can be pending in one namespace, but they are merged one at a
+    # time, and only while still based on the ontology as it is now.
+    busy = _competing_accept(namespace, proposal_id, PROPOSAL_STATUSES_BLOCKING_NEW_ACCEPT)
+    if busy:
+        raise HTTPException(
+            409,
+            f"Proposal '{busy.get('proposal_id')}' is being accepted or its accept failed "
+            f"({busy.get('status')}). Wait for it to finish, or re-accept or cancel it, "
+            "before accepting another proposal in this namespace.",
+        )
+    newer = _accepted_since_created(namespace, proposal_id, item)
+    if newer:
+        raise HTTPException(
+            409,
+            f"Proposal '{newer.get('proposal_id')}' was accepted after this proposal was created, "
+            "from the same sources. Accepting this one would overwrite that change. "
+            "Cancel it and run a new induction.",
+        )
     # Fall back to a source-appropriate default only if the proposal never
     # stored a label (rare — induction always sets one). The default title
     # follows the namespace language, read from the namespace only on this path.
@@ -1779,6 +1845,17 @@ def accept_proposal(
                 "Proposal status changed concurrently — refresh and retry",
             ) from e
         raise
+
+    # Two accepts can pass the check above together, each then sees the other already
+    # ``accepting`` here. Both back out, so a refused retry is the worst case and two
+    # merges never overlap.
+    raced = _competing_accept(namespace, proposal_id, _ACCEPT_IN_PROGRESS_STATUSES)
+    if raced:
+        dynamo_store.update_proposal(proposal_id, namespace=namespace, status=status, expected_status="accepting")
+        raise HTTPException(
+            409,
+            f"Proposal '{raced.get('proposal_id')}' started being accepted at the same time. Retry in a moment.",
+        )
 
     Thread(
         target=_run_accept_proposal,

@@ -473,9 +473,8 @@ export function OntologyPage() {
     return () => clearInterval(interval);
   }, [pollingJobId, namespaceId, apiClient, navigate, t]);
 
-  // Derive the induction lock from the server: an in-flight ("inducing") or a
-  // completed-but-unreviewed ("pending"/"updated") proposal means a new
-  // induction would 409. Recomputed on mount (so a mid-run refresh still shows
+  // Derive the induction lock from the server: an in-flight ("inducing") or an
+  // accepting proposal means a new induction would 409. Recomputed on mount (so a mid-run refresh still shows
   // the lock), after a trigger, and after a 409. Fail-open: on a fetch error
   // we leave the button enabled and let the backend 409 be the source of truth.
   useEffect(() => {
@@ -549,13 +548,13 @@ export function OntologyPage() {
       // Re-derive the lock from the server now that a run is in flight.
       setLockRefreshKey((k) => k + 1);
     } catch (e) {
-      // A 409 means an induction is already in flight or a prior proposal is
-      // still awaiting review — surface a clear message (not the raw
+      // A 409 means an induction is already in flight or a proposal is being
+      // accepted — surface a clear message (not the raw
       // "API POST … failed (409): …") and lock the button to match the server.
       if (e instanceof ApiError && e.status === 409) {
         setInductionError(
           t(
-            "An induction is already in progress or a proposal is awaiting review for this namespace. Finish reviewing it before starting a new one.",
+            "An induction or a proposal accept is already in progress for this namespace. Wait for it to finish before starting a new one.",
           ),
         );
         setInductionLocked(true);
@@ -589,7 +588,7 @@ export function OntologyPage() {
               loading={inducting}
               disabled={inductionLocked}
               disabledReason={t(
-                "An induction is already in progress or a proposal is awaiting review. Finish reviewing it before starting a new one.",
+                "An induction or a proposal accept is already in progress. Wait for it to finish before starting a new one.",
               )}
             >
               {t("Start induction")}
@@ -726,7 +725,7 @@ export function OntologyPage() {
                   disabledReason={
                     inductionLocked
                       ? t(
-                          "An induction is already in progress or a proposal is awaiting review. Finish reviewing it before starting a new one.",
+                          "An induction or a proposal accept is already in progress. Wait for it to finish before starting a new one.",
                         )
                       : undefined
                   }

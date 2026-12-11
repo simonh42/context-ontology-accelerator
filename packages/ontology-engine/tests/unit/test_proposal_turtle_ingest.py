@@ -145,6 +145,9 @@ def accept_client(monkeypatch):
         dynamo[(Key["PK"], Key["SK"])] = item
 
     mock_table.update_item = MagicMock(side_effect=fake_update_item)
+    # accept_proposal lists the namespace's other proposals (one accept at a time):
+    # none here, and a real Scan answer so the pagination loop ends.
+    mock_table.scan = MagicMock(return_value={"Items": []})
 
     # In-memory S3 stand-in: proposal Turtle/matches are offloaded to S3 and
     # only the key is stored on the DynamoDB item (avoids the 400 KB limit).
@@ -695,17 +698,17 @@ class TestStatusSetsComeFromSmithyEnum:
 
 
 class TestInductionBlockingStatuses:
-    """A new induction is blocked by unreviewed work AND by an in-flight accept.
+    """A new induction is blocked only while an accept is merging.
 
     ``acquire_induction_lock`` is held only for the duration of an INDUCTION, so
     without the accept-in-progress states a user could trigger a new induction
-    while a worker is mid-merge and leave the namespace holding two competing
-    structured proposals.
+    while a worker is mid-merge and plan from a half-merged ontology. Unreviewed
+    proposals do not block: accept_proposal merges them one at a time.
     """
 
-    def test_blocks_on_unreviewed_work(self):
+    def test_does_not_block_on_unreviewed_work(self):
         for status in ("pending", "updated", "accept_failed"):
-            assert status in proposals.PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
+            assert status not in proposals.PROPOSAL_STATUSES_BLOCKING_NEW_INDUCTION
 
     def test_blocks_while_an_accept_is_merging(self):
         for status in ("accepting", "embeddings_sync"):

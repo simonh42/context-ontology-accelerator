@@ -860,8 +860,17 @@ describe("Induction in-flight visibility + trigger lock", () => {
     });
   });
 
-  it("also locks when a completed proposal is awaiting review (pending)", async () => {
+  it("does not lock while a completed proposal is awaiting review (pending)", async () => {
+    // A namespace can hold several proposals; they are accepted one at a time.
     listAllProposals.mockResolvedValue([proposal({ status: "pending" })]);
+    renderPage();
+    await waitFor(() => expect(listAllProposals).toHaveBeenCalled());
+    const btn = screen.getByText("Start induction").closest("button");
+    expect(btn).not.toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("locks while a proposal is being accepted", async () => {
+    listAllProposals.mockResolvedValue([proposal({ status: "accepting" })]);
     renderPage();
     await waitFor(() => {
       const btn = screen.getByText("Start induction").closest("button");
